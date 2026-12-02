@@ -81,7 +81,10 @@ yourself.
 Run the script for documentation-only changes too, when Ruby is available, so
 the pull request reports the repository's current validation state.
 
-CI does not run `ci.yml` for a change to Markdown only. Two other checks run:
+For a change to Markdown only, CI skips the validation and test jobs in
+`ci.yml`. The `Select checks` job examines the changed files. It starts these
+jobs only when the change includes `Formula/`, `Casks/`, `scripts/` or
+`ci.yml`. Two other checks run:
 
 - The Prose check (`.github/workflows/ste.yml`) runs when a Markdown file
   changes. It checks `README.md` and `CONTRIBUTING.md` against the rules of

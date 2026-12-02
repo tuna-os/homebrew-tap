@@ -83,9 +83,11 @@ version or `sha256` is overwritten by the next release, so fix it upstream.
 It is named `corral-vm` only to avoid clashing with homebrew/core's unrelated
 `corral`; the installed command is still `corral`.
 
-Tavern's pipeline updates only the cask version and checksums. Its
-`TAP_GITHUB_TOKEN` is still missing (Tavern#299), so manual bumps remain
-necessary. Cask structure and lifecycle changes belong in this repository.
+Tavern's pipeline updates only the cask version and checksums. It can now
+write here: `github-actions[bot]` pushed the v0.1.66 bump (3760176,
+2026-12-01) with no pull request, and no workflow in this repository touches
+the cask. Version bumps no longer need a manual PR. Cask structure and
+lifecycle changes belong in this repository.
 
 ## The tavern cask's IDs are pinned to the released binary, not to Tavern's tree
 
