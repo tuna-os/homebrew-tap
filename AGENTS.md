@@ -31,14 +31,13 @@ Two details of that script are load-bearing:
   `PATH` — right on a laptop, wrong in a gate, where it would report success
   without having checked anything.
 
-## CI is path-filtered
+## CI reports on every PR
 
-`ci.yml` triggers only on `Formula/**`, `Casks/**`, `scripts/**` and itself. A
-docs-only PR runs none of its jobs. That is fine as a cost decision and a trap as
-a *required* check: a required check that never runs stays pending forever and
-blocks the merge. If this workflow is ever marked required — for branch
-protection or for agent auto-merge — add an aggregator job that runs
-unconditionally and reports success when the real job is skipped.
+`ci.yml` has no path filter on `pull_request`. A `changes` job decides from the
+diff whether `Formula/**`, `Casks/**`, `scripts/**` or the workflow changed, and
+the three real jobs are skipped when none did. A skipped job satisfies a
+required check of the same name, so `Validate formulas and casks` can be a
+required check without blocking docs-only PRs.
 
 Other workflows do run on a docs-only PR:
 

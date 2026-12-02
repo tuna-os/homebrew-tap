@@ -12,12 +12,10 @@ on:
       - "Casks/**"
       - "scripts/**"
       - ".github/workflows/ci.yml"
+  # No path filter on pull_request: a required check that never starts stays
+  # pending forever. The `changes` job below decides what actually runs, and a
+  # skipped job satisfies a required check of the same name (tap#92).
   pull_request:
-    paths:
-      - "Formula/**"
-      - "Casks/**"
-      - "scripts/**"
-      - ".github/workflows/ci.yml"
   workflow_dispatch:
 
 permissions:
@@ -28,8 +26,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Says whether the diff touches anything the checks below read. Anything that
+  # is not a pull request, or whose diff cannot be computed, runs everything,
+  # and the gated jobs also run when this job fails, so a broken selector can
+  # never turn a required check into a vacuous skip.
+  changes:
+    name: Select checks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      tap: ${{ steps.sel.outputs.tap }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: sel
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          all() { echo tap=true >> "$GITHUB_OUTPUT"; exit 0; }
+          [[ "$EVENT" == pull_request && -n "$BASE" && -n "$HEAD" ]] || all
+          git diff --no-renames --name-only "$BASE...$HEAD" > changed-paths 2>/dev/null || all
+          if grep -qE '^(Formula/|Casks/|scripts/|\.github/workflows/ci\.yml$)' changed-paths; then
+            echo tap=true >> "$GITHUB_OUTPUT"
+          else
+            echo tap=false >> "$GITHUB_OUTPUT"
+          fi
+
   validate-tap:
     name: Validate formulas and casks
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.tap == 'true') }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7.0.1
@@ -52,6 +82,8 @@ jobs:
         run: bash scripts/validate-tap.sh
 
   test-formula:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.tap == 'true') }}
     name: Test formulas
     runs-on: ubuntu-26.04
     steps:
@@ -71,6 +103,8 @@ jobs:
           brew test corral-vm
 
   test-cask:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.tap == 'true') }}
     name: Test casks
     runs-on: ubuntu-26.04
     steps:
