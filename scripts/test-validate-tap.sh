@@ -182,6 +182,98 @@ assert_contains "generated-excluded: reports the file ok" "ok: Formula/gen.rb" "
 rm -rf "$scratch"
 teardown_fake_bin
 
+# --- Case 2c: every download must be in the org and digest-pinned -----------
+# These checks decide what `brew install` fetches and runs, and they need no
+# ruby, so none of the cases above reached them. Each fixture breaks exactly
+# one rule and sits beside a valid file, so a pass cannot come from the loop
+# giving up early and a failure cannot be blamed on the wrong file.
+setup_fake_bin
+cat >"$fake_bin_dir/ruby" <<'EOF2'
+#!/usr/bin/env bash
+[ "$1" = "-c" ] || exit 1
+echo "Syntax OK"
+exit 0
+EOF2
+chmod +x "$fake_bin_dir/ruby"
+
+run_download_case() {
+    # $1 = body of Formula/bad.rb. Sets $out and $code.
+    scratch="$(mktemp -d)"
+    mkdir -p "$scratch/Formula" "$scratch/Casks"
+    cat >"$scratch/Formula/good.rb" <<'EOF2'
+class Good < Formula
+  url "https://github.com/tuna-os/good/archive/refs/tags/v1.0.0.tar.gz"
+  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+end
+EOF2
+    printf '%s\n' "$1" >"$scratch/Formula/bad.rb"
+    out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
+    rm -rf "$scratch"
+}
+
+run_download_case 'class Bad < Formula
+  url "https://example.com/bad/v1.0.0.tar.gz"
+  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+end'
+assert_exit "url-outside-org: exits 1" 1 "$code"
+assert_contains "url-outside-org: names file and line" "FAIL: Formula/bad.rb:2: download URL is not under https://github.com/tuna-os/: https://example.com/bad/v1.0.0.tar.gz" "$out"
+assert_contains "url-outside-org: still passes the good file" "ok: Formula/good.rb" "$out"
+
+# A prefix match must not be fooled by a lookalike owner.
+run_download_case 'class Bad < Formula
+  url "https://github.com/tuna-os-evil/bad/archive/v1.0.0.tar.gz"
+  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+end'
+assert_exit "url-lookalike-org: exits 1" 1 "$code"
+assert_contains "url-lookalike-org: reports the URL" "download URL is not under" "$out"
+
+run_download_case 'class Bad < Formula
+  url "https://github.com/tuna-os/bad/archive/v1.0.0.tar.gz"
+  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  head "https://example.com/bad.git"
+end'
+assert_exit "head-outside-org: exits 1" 1 "$code"
+assert_contains "head-outside-org: names the head line" "Formula/bad.rb:4: download URL is not under" "$out"
+
+run_download_case 'class Bad < Formula
+  url "https://github.com/tuna-os/bad/archive/v1.0.0.tar.gz"
+  sha256 :no_check
+end'
+assert_exit "no-check: exits 1" 1 "$code"
+assert_contains "no-check: says verification is disabled" "Formula/bad.rb:3: sha256 :no_check disables download verification" "$out"
+assert_contains "no-check: also reports no pinned digest" "no pinned sha256" "$out"
+
+run_download_case 'class Bad < Formula
+  url "https://github.com/tuna-os/bad/archive/v1.0.0.tar.gz"
+  sha256 "abc123"
+end'
+assert_exit "short-digest: exits 1" 1 "$code"
+assert_contains "short-digest: says 64 hex characters" "Formula/bad.rb:3: sha256 must be 64 lowercase hex characters: abc123" "$out"
+
+run_download_case 'class Bad < Formula
+  url "https://github.com/tuna-os/bad/archive/v1.0.0.tar.gz"
+  sha256 "ABCDEF0000000000000000000000000000000000000000000000000000000000"
+end'
+assert_exit "uppercase-digest: exits 1" 1 "$code"
+assert_contains "uppercase-digest: rejected" "sha256 must be 64 lowercase hex characters" "$out"
+
+run_download_case 'class Bad < Formula
+  url "https://github.com/tuna-os/bad/archive/v1.0.0.tar.gz"
+end'
+assert_exit "missing-digest: exits 1" 1 "$code"
+assert_contains "missing-digest: reports the file" "FAIL: Formula/bad.rb: no pinned sha256" "$out"
+
+# The good file alone must not be reported as failed by a neighbour's error.
+case "$out" in
+    *"FAIL: Formula/good.rb"*)
+        echo "  FAIL: missing-digest: good file wrongly reported" >&2
+        fail=$((fail + 1)) ;;
+    *)
+        echo "  ok: missing-digest: good file not reported as failed"
+        pass=$((pass + 1)) ;;
+esac
+teardown_fake_bin
+
 # --- Case 3: no ruby, brew present -> falls back to brew readall -----------
 setup_fake_bin
 cat >"$fake_bin_dir/brew" <<'EOF'
