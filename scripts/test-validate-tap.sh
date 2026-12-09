@@ -182,6 +182,45 @@ assert_contains "generated-excluded: reports the file ok" "ok: Formula/gen.rb" "
 rm -rf "$scratch"
 teardown_fake_bin
 
+# --- Case 2c: LD_LIBRARY_PATH extended without a guard ---------------------
+# An unset variable leaves an empty entry, which the loader reads as the
+# current working directory. Only the ${VAR:+...} forms may pass.
+setup_fake_bin
+cat >"$fake_bin_dir/ruby" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = "-c" ] || exit 1
+echo "Syntax OK"
+exit 0
+EOF
+chmod +x "$fake_bin_dir/ruby"
+
+scratch="$(mktemp -d)"
+mkdir -p "$scratch/Formula" "$scratch/Casks"
+write_launcher_cask() {
+    cat >"$scratch/Casks/$1.rb" <<EOF
+cask "$1" do
+  url "https://github.com/tuna-os/$1/releases/download/v1.0.0/$1.AppImage"
+  sha256 "1111111111111111111111111111111111111111111111111111111111111111"
+  preflight do
+    apprun.sub!("exec", "export LD_LIBRARY_PATH=\\"$2\\"\\nexec")
+  end
+end
+EOF
+}
+write_launcher_cask guarded-append '$this_dir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}'
+write_launcher_cask guarded-prepend '${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$this_dir/usr/lib'
+out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
+assert_exit "guarded-library-path: exits 0" 0 "$code"
+
+write_launcher_cask append '$this_dir/usr/lib:$LD_LIBRARY_PATH'
+write_launcher_cask prepend '${LD_LIBRARY_PATH}:$this_dir/usr/lib'
+out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
+assert_exit "unguarded-library-path: exits 1" 1 "$code"
+assert_contains "unguarded-library-path: reports the append" "FAIL: Casks/append.rb:5: LD_LIBRARY_PATH is extended without a guard" "$out"
+assert_contains "unguarded-library-path: reports the prepend" "FAIL: Casks/prepend.rb:5: LD_LIBRARY_PATH is extended without a guard" "$out"
+rm -rf "$scratch"
+teardown_fake_bin
+
 # --- Case 3: no ruby, brew present -> falls back to brew readall -----------
 setup_fake_bin
 cat >"$fake_bin_dir/brew" <<'EOF'

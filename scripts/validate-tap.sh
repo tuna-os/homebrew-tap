@@ -73,6 +73,13 @@ while IFS= read -r -d '' file; do
         fail "$file: no pinned sha256 — every download must be digest-pinned"
     fi
 
+    # A launcher that extends LD_LIBRARY_PATH with a bare "$LD_LIBRARY_PATH"
+    # leaves an empty entry when the variable is unset, and the loader reads
+    # an empty entry as the current working directory.
+    while IFS= read -r entry; do
+        fail "$file:${entry%%:*}: LD_LIBRARY_PATH is extended without a guard (an unset variable puts the working directory on the library path); use \${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+    done < <(grep -nE '(^|[^+]):\$\{?LD_LIBRARY_PATH\}?|\$\{?LD_LIBRARY_PATH\}?:([^+}-]|$)' "$file" || true)
+
     if [ "$download_status" -eq "$file_status" ]; then
         echo "  ok: $file"
     fi
