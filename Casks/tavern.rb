@@ -1,5 +1,5 @@
 cask "tavern" do
-  # Held at v0.1.65: v0.1.66 through v0.1.69 segfault on launch on Linux (#100).
+  # Held at v0.1.65: v0.1.66 through v0.1.70 segfault on launch on Linux (#100).
   version "0.1.65"
 
   name "Tavern"
