@@ -40,8 +40,8 @@ Since [#81](https://github.com/tuna-os/homebrew-tap/pull/81), CI also runs
 the validator's regression suite and Linux install checks for `corral-vm` and
 `tavern` (closing [#7](https://github.com/tuna-os/homebrew-tap/issues/7),
 [#48](https://github.com/tuna-os/homebrew-tap/issues/48) and
-[#68](https://github.com/tuna-os/homebrew-tap/issues/68)); `bluefin-cli` and
-macOS have no install check yet. Release-channel
+[#68](https://github.com/tuna-os/homebrew-tap/issues/68)). CI now also installs
+and tests `bluefin-cli` on Linux. macOS has no install check yet. Release-channel
 ownership and freshness are tracked in
 [#12](https://github.com/tuna-os/homebrew-tap/issues/12).
 
@@ -56,7 +56,6 @@ ownership and freshness are tracked in
   for v0.11.17, v0.11.18 and v0.11.19 (f251030, 4fa98da, c9c234f), so
   `HOMEBREW_TAP_TOKEN` is set in bluefin-cli
   ([bluefin-cli#295](https://github.com/tuna-os/bluefin-cli/issues/295)).
-  No CI job installs the formula yet.
 - [x] Tavern can write to this repository: `github-actions[bot]` pushed the
   v0.1.66 cask bump (3760176, 2026-12-01), version and checksums only, with
   no pull request and no workflow here that touches the cask

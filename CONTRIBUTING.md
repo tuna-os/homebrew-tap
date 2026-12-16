@@ -81,17 +81,25 @@ such a file says `DO NOT EDIT`. Renovate must not change such a formula, so
 same pull request.
 
 CI (`.github/workflows/ci.yml`) runs the regression suite and the validation
-script. It also runs `brew audit` and installs `corral-vm` and the `tavern`
-cask on Linux. CI does not install `bluefin-cli`, and it does not install on
-macOS. For these packages, examine the download URL and the checksum
-yourself.
+script. On Linux, CI installs `bluefin-cli`, `corral-vm`, and the `tavern` cask.
+CI does not install on macOS. For macOS releases, examine the download URL
+and the checksum yourself.
+
+To run the `bluefin-cli` install test, use a clean Homebrew installation.
+Run these commands from the repository root:
+
+```sh
+brew tap tuna-os/tap "$PWD"
+brew trust tuna-os/tap
+bash tests/e2e/bluefin-cli.sh
+```
 
 Run the script for documentation-only changes too, when Ruby is available, so
 the pull request reports the repository's current validation state.
 
 For a change to Markdown only, CI skips the validation and test jobs in
 `ci.yml`. The `Select checks` job examines the changed files. It starts these
-jobs only when the change includes `Formula/`, `Casks/`, `scripts/` or
+jobs only when the change includes `Formula/`, `Casks/`, `scripts/`, `tests/` or
 `ci.yml`. Two other checks run:
 
 - The Prose check (`.github/workflows/ste.yml`) runs when a Markdown file

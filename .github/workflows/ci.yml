@@ -11,6 +11,7 @@ on:
       - "Formula/**"
       - "Casks/**"
       - "scripts/**"
+      - "tests/**"
       - ".github/workflows/ci.yml"
   # No path filter on pull_request: a required check that never starts stays
   # pending forever. The `changes` job below decides what actually runs, and a
@@ -50,7 +51,7 @@ jobs:
           all() { echo tap=true >> "$GITHUB_OUTPUT"; exit 0; }
           [[ "$EVENT" == pull_request && -n "$BASE" && -n "$HEAD" ]] || all
           git diff --no-renames --name-only "$BASE...$HEAD" > changed-paths 2>/dev/null || all
-          if grep -qE '^(Formula/|Casks/|scripts/|\.github/workflows/ci\.yml$)' changed-paths; then
+          if grep -qE '^(Formula/|Casks/|scripts/|tests/|\.github/workflows/ci\.yml$)' changed-paths; then
             echo tap=true >> "$GITHUB_OUTPUT"
           else
             echo tap=false >> "$GITHUB_OUTPUT"
@@ -95,6 +96,8 @@ jobs:
       # refuse to load until the tap is trusted.
       - name: Trust this checkout
         run: brew trust tuna-os/tap
+      - name: Install and test bluefin-cli
+        run: bash tests/e2e/bluefin-cli.sh
       - name: Audit formulas
         run: brew audit --strict --online corral-vm
       - name: Install corral-vm and run its test block

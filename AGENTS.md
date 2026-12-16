@@ -16,8 +16,9 @@ inside the org or a wrong-but-well-formed `sha256` still passes it.
 Since [#81](https://github.com/tuna-os/homebrew-tap/pull/81), `ci.yml` also
 has `test-formula` and `test-cask` jobs: `brew audit`, then a Linux install of
 `corral-vm` (with `brew test`) and of the `tavern` cask (launched under Xvfb).
-Nothing installs `bluefin-cli`, and nothing runs on macOS. For those, verify
-URLs and digests by hand and say in the PR how you did it.
+The formula job also installs and tests `bluefin-cli` with
+`tests/e2e/bluefin-cli.sh`. Nothing runs on macOS. For macOS, verify URLs and
+digests by hand and say in the PR how you did it.
 
 Two details of that script are load-bearing:
 
@@ -34,8 +35,8 @@ Two details of that script are load-bearing:
 ## CI reports on every PR
 
 `ci.yml` has no path filter on `pull_request`. A `changes` job decides from the
-diff whether `Formula/**`, `Casks/**`, `scripts/**` or the workflow changed, and
-the three real jobs are skipped when none did. A skipped job satisfies a
+diff whether `Formula/**`, `Casks/**`, `scripts/**`, `tests/**` or the workflow
+changed. The three real jobs are skipped when none did. A skipped job satisfies a
 required check of the same name, so `Validate formulas and casks` can be a
 required check without blocking docs-only PRs.
 
