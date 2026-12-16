@@ -46,21 +46,44 @@ fail() {
 while IFS= read -r -d '' file; do
     file_status="$download_status"
 
-    # url and head both name something Homebrew fetches. Keeping them inside
-    # the org means a repointed download cannot pass review as a digest bump.
+    # Every URL literal names something Homebrew can fetch: url, head, mirror,
+    # a bottle's root_url. Keeping them inside the org means a repointed
+    # download cannot pass review as a digest bump. The check reads the
+    # literals, not the call that carries them, so url '...', url("...") and
+    # a second statement on the line are covered too. Two kinds of line are
+    # skipped: a comment, and a line that holds only `homepage "..."`, which
+    # is never fetched.
     while IFS= read -r entry; do
         line_number="${entry%%:*}"
-        url="$(printf '%s' "${entry#*:}" | grep -oE '[a-z]+://[^"]+' | head -n 1)"
-        case "$url" in
-            "$ALLOWED_URL_PREFIX"*) ;;
-            *) fail "$file:$line_number: download URL is not under $ALLOWED_URL_PREFIX: ${url:-<unparsed>}" ;;
-        esac
-    done < <(grep -nE '^[[:space:]]*(url|head)[[:space:]]+"' "$file" || true)
+        while IFS= read -r url; do
+            case "$url" in
+                # curl removes dot segments before it sends the request, so
+                # .../tuna-os/../other/... starts with the prefix and still
+                # downloads from another owner.
+                */../*|*/./*|*/..|*/.|*%2[eE]*)
+                    fail "$file:$line_number: download URL has a dot segment, so its prefix does not name the owner: $url" ;;
+                "$ALLOWED_URL_PREFIX"*)
+                    if ! printf '%s' "${url#"$ALLOWED_URL_PREFIX"}" | grep -qE \
+                        '^[A-Za-z0-9._-]+(\.git|/releases\.atom|/releases/download/.+/[^/]+|/archive/refs/tags/.+\.(tar\.gz|zip))$'; then
+                        fail "$file:$line_number: download URL is not a release asset or a tag archive (GitHub serves pull request commits under the same prefix): $url"
+                    fi ;;
+                *) fail "$file:$line_number: download URL is not under $ALLOWED_URL_PREFIX: $url" ;;
+            esac
+            case "$url" in
+                *.git)
+                    if ! printf '%s' "${entry#*:}" | grep -qE '^[[:space:]]*head[[:space:]]'; then
+                        fail "$file:$line_number: git download cannot be digest-pinned; use a release or tag archive: $url"
+                    fi ;;
+            esac
+        done < <(printf '%s\n' "${entry#*:}" | grep -oE "[A-Za-z][A-Za-z0-9+.-]*://[^\"' )]*")
+    done < <(grep -nE '[A-Za-z][A-Za-z0-9+.-]*://' "$file" \
+        | grep -vE '^[0-9]+:[[:space:]]*(#|homepage[[:space:]]+"[^"]*"[[:space:]]*$)' || true)
 
-    # sha256 :no_check turns off download verification entirely.
+    # sha256 :no_check turns off download verification entirely, wherever on
+    # the line it stands.
     while IFS= read -r entry; do
         fail "$file:${entry%%:*}: sha256 :no_check disables download verification"
-    done < <(grep -nE '^[[:space:]]*sha256[[:space:]]+:no_check' "$file" || true)
+    done < <(grep -nE ':no_check' "$file" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
 
     while IFS= read -r entry; do
         digest="$(printf '%s' "${entry#*:}" | grep -oE '"[^"]*"' | head -n 1 | tr -d '"')"

@@ -61,8 +61,9 @@ required by the syntax validation script.
    and the checksum.
 
 The validation script runs `ruby -c` against every `.rb` file under `Formula/`
-and `Casks/`. It also makes sure that each download URL is under
-`https://github.com/tuna-os/` and that each download has a 64-character
+and `Casks/`. It also makes sure that each download URL, however spelled
+(including `mirror` and `root_url`), names a release asset or tag archive
+under `https://github.com/tuna-os/` and that each download has a 64-character
 `sha256` digest. It does not download artifacts or compare a digest with the
 downloaded file. To check a download by hand, run this command in a directory
 that holds the release checksums file. Replace `<url>`, `<asset>` and

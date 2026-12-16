@@ -182,6 +182,108 @@ assert_contains "generated-excluded: reports the file ok" "ok: Formula/gen.rb" "
 rm -rf "$scratch"
 teardown_fake_bin
 
+# --- Case 2c: every spelling of a download is checked ----------------------
+# The URL check reads URL literals, not one form of the `url` call. Each
+# fixture is a formula body on stdin; it must fail with the given message.
+setup_fake_bin
+cat >"$fake_bin_dir/ruby" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = "-c" ] || exit 1
+echo "Syntax OK"
+exit 0
+EOF
+chmod +x "$fake_bin_dir/ruby"
+
+run_formula_body() {
+    scratch="$(mktemp -d)"
+    mkdir -p "$scratch/Formula" "$scratch/Casks"
+    { echo 'class Foo < Formula'; cat; echo 'end'; } >"$scratch/Formula/foo.rb"
+    out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
+    rm -rf "$scratch"
+}
+expect_download_fail() {
+    local desc="$1" needle="$2"
+    run_formula_body
+    assert_exit "$desc: exits 1" 1 "$code"
+    assert_contains "$desc: names the line" "$needle" "$out"
+}
+pinned='sha256 "0000000000000000000000000000000000000000000000000000000000000000"'
+in_org='url "https://github.com/tuna-os/foo/archive/refs/tags/v1.0.0.tar.gz"'
+outside="download URL is not under https://github.com/tuna-os/: https://other.example/"
+
+expect_download_fail "single-quoted url" "FAIL: Formula/foo.rb:2: ${outside}foo.tar.gz" <<EOF
+  url 'https://other.example/foo.tar.gz'
+  $pinned
+EOF
+expect_download_fail "url with parentheses" "FAIL: Formula/foo.rb:2: ${outside}foo.tar.gz" <<EOF
+  url("https://other.example/foo.tar.gz")
+  $pinned
+EOF
+expect_download_fail "url after another statement" "FAIL: Formula/foo.rb:2: ${outside}foo.tar.gz" <<EOF
+  homepage "https://github.com/tuna-os/foo"; url "https://other.example/foo.tar.gz"
+  $pinned
+EOF
+expect_download_fail "mirror" "FAIL: Formula/foo.rb:3: ${outside}foo.tar.gz" <<EOF
+  $in_org
+  mirror "https://other.example/foo.tar.gz"
+  $pinned
+EOF
+expect_download_fail "bottle root_url" "FAIL: Formula/foo.rb:5: ${outside}bottles" <<EOF
+  $in_org
+  $pinned
+  bottle do
+    root_url "https://other.example/bottles"
+  end
+EOF
+expect_download_fail "dot segment" "FAIL: Formula/foo.rb:2: download URL has a dot segment" <<EOF
+  url "https://github.com/tuna-os/../other/foo/releases/download/v1.0.0/foo.tar.gz"
+  $pinned
+EOF
+not_published="download URL is not a release asset or a tag archive"
+expect_download_fail "commit archive" "FAIL: Formula/foo.rb:2: $not_published" <<EOF
+  url "https://github.com/tuna-os/foo/archive/0123456789abcdef0123456789abcdef01234567.tar.gz"
+  $pinned
+EOF
+expect_download_fail "pull request ref archive" "FAIL: Formula/foo.rb:2: $not_published" <<EOF
+  url "https://github.com/tuna-os/foo/archive/refs/pull/7/head.tar.gz"
+  $pinned
+EOF
+expect_download_fail "raw file at a commit" "FAIL: Formula/foo.rb:2: $not_published" <<EOF
+  url "https://github.com/tuna-os/foo/raw/0123456789abcdef0123456789abcdef01234567/foo.tar.gz"
+  $pinned
+EOF
+expect_download_fail "git url" "FAIL: Formula/foo.rb:2: git download cannot be digest-pinned" <<EOF
+  url "https://github.com/tuna-os/foo.git", branch: "main"
+  $pinned
+EOF
+expect_download_fail "no_check inside a block" "FAIL: Formula/foo.rb:4: sha256 :no_check disables download verification" <<EOF
+  $in_org
+  $pinned
+  resource("data") { url "https://github.com/tuna-os/foo/releases/download/v1.0.0/data.bin"; sha256 :no_check }
+EOF
+
+# What stays allowed: a comment, a homepage on its own line, and a git head.
+run_formula_body <<EOF
+  # Docs: https://docs.brew.sh/Formula-Cookbook
+  homepage "https://tunaos.org/foo"
+  $in_org
+  $pinned
+  head "https://github.com/tuna-os/foo.git", branch: "main"
+EOF
+assert_exit "comment, homepage and git head: exits 0" 0 "$code"
+
+# The published shapes: a release asset (with an interpolated version) and the
+# release feed that livecheck reads.
+run_formula_body <<EOF
+  url "https://github.com/tuna-os/foo/releases/download/v#{version}/foo-linux.tar.gz"
+  $pinned
+  livecheck do
+    url "https://github.com/tuna-os/foo/releases.atom"
+  end
+EOF
+assert_exit "release asset and release feed: exits 0" 0 "$code"
+teardown_fake_bin
+
 # --- Case 3: no ruby, brew present -> falls back to brew readall -----------
 setup_fake_bin
 cat >"$fake_bin_dir/brew" <<'EOF'

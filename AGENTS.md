@@ -9,7 +9,9 @@ Human docs: [`README.md`](README.md), [`CONTRIBUTING.md`](CONTRIBUTING.md),
 ## A green check proves less than it looks like
 
 `scripts/validate-tap.sh` is static. Per file it runs `ruby -c`, requires every
-`url`/`head` to be under `https://github.com/tuna-os/`, and requires a pinned
+download URL literal, however spelled (`url`, `head`, `mirror`, `root_url`,
+any quoting), to name a release asset, tag archive, release feed or git head
+under `https://github.com/tuna-os/`, and requires a pinned
 64-hex `sha256` (no `:no_check`). It never downloads anything, so a 404 URL
 inside the org or a wrong-but-well-formed `sha256` still passes it.
 
