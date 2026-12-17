@@ -41,13 +41,6 @@ required check without blocking docs-only PRs.
 
 Other workflows do run on a docs-only PR:
 
-- `ste.yml` ("Prose") runs on `**.md`, `**.mdx`, `.ste-budget` and itself. It
-  calls the shared `tuna-os/.github` STE linter, which checks `README.md`,
-  `CONTRIBUTING.md` and any `docs/`/`blog/` tree (not `AGENTS.md` or
-  `ROADMAP.md`) against `.ste-budget`. The budget is `0`, so any new finding
-  in those files fails the PR. Reproduce from this repo's root with a
-  `tuna-os/.github` checkout:
-  `node <path-to-.github>/.github/actions/ste-lint/ste-lint.mjs --summary`.
 - `actions-security.yml` runs on every PR: `gh actions-lock --verify` against
   `.github/workflows/actions.lock`, and `zizmor` over the workflows. A
   workflow change that adds or moves a `uses:` pin must update `actions.lock`
