@@ -103,6 +103,53 @@ assert_contains "one-broken: still checks the good file" "ok: Formula/foo.rb" "$
 rm -rf "$scratch"
 teardown_fake_bin
 
+# --- Case 2a: every url needs its own sha256 --------------------------------
+# A file-wide "any sha256 exists" check lets a second url (on_linux block,
+# resource) through with no digest.
+setup_fake_bin
+cat >"$fake_bin_dir/ruby" <<'EOF2'
+#!/usr/bin/env bash
+[ "$1" = "-c" ] || exit 1
+echo "Syntax OK"
+exit 0
+EOF2
+chmod +x "$fake_bin_dir/ruby"
+
+scratch="$(mktemp -d)"
+mkdir -p "$scratch/Formula" "$scratch/Casks"
+cat >"$scratch/Formula/a.rb" <<'EOF2'
+class A < Formula
+  url "https://github.com/tuna-os/a/x.tgz"
+  sha256 "3333333333333333333333333333333333333333333333333333333333333333"
+  on_linux do
+    url "https://github.com/tuna-os/a/y.tgz"
+  end
+end
+EOF2
+out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
+assert_exit "url-without-sha256: exits 1" 1 "$code"
+assert_contains "url-without-sha256: names the file" "FAIL: Formula/a.rb" "$out"
+rm -rf "$scratch"
+
+scratch="$(mktemp -d)"
+mkdir -p "$scratch/Formula" "$scratch/Casks"
+cat >"$scratch/Formula/a.rb" <<'EOF2'
+class A < Formula
+  on_macos do
+    url "https://github.com/tuna-os/a/x.tgz"
+    sha256 "3333333333333333333333333333333333333333333333333333333333333333"
+  end
+  on_linux do
+    url "https://github.com/tuna-os/a/y.tgz"
+    sha256 "4444444444444444444444444444444444444444444444444444444444444444"
+  end
+end
+EOF2
+out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
+assert_exit "multi-platform-pinned: exits 0" 0 "$code"
+rm -rf "$scratch"
+teardown_fake_bin
+
 # --- Case 2b: a GoReleaser-generated formula must be disabled for Renovate --
 # Renovate's homebrew manager rewrites only the first url/sha256 of a formula,
 # which corrupts a multi-platform generated one. The validator must reject a
