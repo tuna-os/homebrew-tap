@@ -10,7 +10,6 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'homebrew/actions@main'
     '.github/workflows/drop-bot-review-requests.yml': []
-    '.github/workflows/ste.yml': []
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
