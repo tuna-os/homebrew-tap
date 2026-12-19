@@ -323,7 +323,7 @@ assert_contains "uppercase digest: message" "sha256 must be 64 lowercase hex cha
 
 run_fixture "  $GOOD_URL"
 assert_exit "missing sha256: exits 1" 1 "$code"
-assert_contains "missing sha256: message" "no pinned sha256" "$out"
+assert_contains "missing sha256: message" "pinned sha256 line(s)" "$out"
 teardown_fake_bin
 
 echo
