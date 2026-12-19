@@ -79,7 +79,7 @@ while IFS= read -r -d '' file; do
         END { print n + 0 }' "$file")"
     sha_count="$(grep -cE '^[[:space:]]*sha256[[:space:]]+"' "$file" || true)"
     if [ "$sha_count" -eq 0 ] || [ "$url_count" -ne "$sha_count" ]; then
-        fail "$file: no pinned sha256 for every url ($url_count url line(s), $sha_count pinned sha256 line(s)) — every download must be digest-pinned"
+        fail "$file: $url_count url line(s) but $sha_count pinned sha256 line(s) — every download must be digest-pinned"
     fi
 
     if [ "$download_status" -eq "$file_status" ]; then
