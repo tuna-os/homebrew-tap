@@ -97,10 +97,19 @@ jobs:
         run: brew trust tuna-os/tap
       - name: Audit formulas
         run: brew audit --strict --online corral-vm
+      # brew fetch verifies each download against its pinned sha256. --os/--arch
+      # all evaluates every on_macos/on_linux branch, so a wrong digest for a
+      # platform CI never installs on still fails here.
+      - name: Fetch every platform's download and verify its digest
+        run: brew fetch --force --os=all --arch=all corral-vm bluefin-cli
       - name: Install corral-vm and run its test block
         run: |
           brew install --build-from-source corral-vm
           brew test corral-vm
+      - name: Install bluefin-cli and run its test block
+        run: |
+          brew install bluefin-cli
+          brew test bluefin-cli
 
   test-cask:
     needs: changes
@@ -114,6 +123,8 @@ jobs:
       - uses: Homebrew/actions/setup-homebrew@main
       - name: Trust this checkout
         run: brew trust tuna-os/tap
+      - name: Fetch every platform's download and verify its digest
+        run: brew fetch --force --cask --os=all --arch=all tavern
       - name: Audit casks
         run: brew audit --cask --strict tavern
       - name: Install tavern cask and verify launch
