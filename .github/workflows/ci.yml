@@ -124,6 +124,9 @@ jobs:
           # timeout to kill it (exit 124 = healthy launch; anything else is a
           # startup crash, e.g. an unresolvable bundled library).
           # timeout's 124 must not trip bash -e before we capture it.
+          # Runners have no GPU: force software GL and GTK's Cairo renderer so
+          # GTK4 does not crash probing a missing GL/Vulkan driver.
+          export LIBGL_ALWAYS_SOFTWARE=1 GSK_RENDERER=cairo
           code=0
           xvfb-run -a timeout 25 tavern || code=$?
           if [ "$code" -ne 124 ]; then
