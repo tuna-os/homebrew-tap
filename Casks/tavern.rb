@@ -72,11 +72,14 @@ cask "tavern" do
       # importing Gtk (GIRepository cannot load the typelib's library).
       # #{HOMEBREW_PREFIX}/lib covers what the bundle omits (notably
       # libadwaita, declared in depends_on above): bundled libs win, brew
-      # libs fill the gaps.
+      # libs fill the gaps. The caller's value is appended only when it is
+      # set: a trailing colon is an empty entry, which the loader reads as
+      # the current working directory.
       unless apprun.sub!('exec "$this_dir"/AppRun.wrapped "$@"',
                          "export TAVERN_DATADIR=\"$this_dir/usr/share/tavern\"\n" \
                          "export TAVERN_LOCALEDIR=\"$this_dir/usr/share/locale\"\n" \
-                         "export LD_LIBRARY_PATH=\"$this_dir/usr/lib:#{HOMEBREW_PREFIX}/lib:$LD_LIBRARY_PATH\"\n" \
+                         "export LD_LIBRARY_PATH=\"$this_dir/usr/lib:#{HOMEBREW_PREFIX}/lib" \
+                         "${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"\n" \
                          'exec "$this_dir"/AppRun.wrapped "$@"')
         raise "Unsupported AppRun entry point; inspect the released AppImage"
       end
