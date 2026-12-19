@@ -128,6 +128,13 @@ jobs:
       - name: Audit casks
         run: brew audit --cask --strict tavern
       - name: Install tavern cask and verify launch
+        env:
+          # Xvfb has no DRI3 GPU device or accessibility bus; force GTK's
+          # software Cairo renderer so Mesa EGL/llvmpipe does not crash in
+          # headless CI while still exercising Python/GTK/Adwaita startup.
+          GTK_A11Y: none
+          GDK_DISABLE: gl,vulkan
+          GSK_RENDERER: cairo
         run: |
           brew install --cask tavern
           # The app has no --help/--version exit path: every invocation runs
