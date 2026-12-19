@@ -5,6 +5,8 @@ on:
   push:
     branches:
       - main
+      # Publisher branches (tap#92): see ci.yml.
+      - "bluefin-cli-*"
   workflow_dispatch:
 
 permissions: {}

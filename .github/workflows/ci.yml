@@ -6,7 +6,10 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # bluefin-cli-* are publisher branches (tap#92). Pull requests opened with
+    # GITHUB_TOKEN do not start pull_request runs, so the check runs on the
+    # branch push; its result attaches to the pull request head commit.
+    branches: [main, "bluefin-cli-*"]
     paths:
       - "Formula/**"
       - "Casks/**"
