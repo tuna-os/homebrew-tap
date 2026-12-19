@@ -81,10 +81,13 @@ such a file says `DO NOT EDIT`. Renovate must not change such a formula, so
 same pull request.
 
 CI (`.github/workflows/ci.yml`) runs the regression suite and the validation
-script. It also runs `brew audit` and installs `corral-vm` and the `tavern`
-cask on Linux. CI does not install `bluefin-cli`, and it does not install on
-macOS. For these packages, examine the download URL and the checksum
-yourself.
+script. It also runs `brew audit`, installs `corral-vm` and `bluefin-cli` with
+their `brew test` blocks, and installs the `tavern` cask on Linux. The
+`brew fetch --os=all --arch=all` step downloads the package for each platform
+and compares it with the pinned `sha256` digest. A wrong digest for macOS fails
+the check too. CI does not install on macOS. For behaviour that occurs only on
+macOS, examine the download URL and the checksum yourself, and say in the pull
+request how you did it.
 
 Run the script for documentation-only changes too, when Ruby is available, so
 the pull request reports the repository's current validation state.
