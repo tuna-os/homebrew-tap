@@ -103,6 +103,53 @@ assert_contains "one-broken: still checks the good file" "ok: Formula/foo.rb" "$
 rm -rf "$scratch"
 teardown_fake_bin
 
+# --- Case 2a: every url needs its own sha256 --------------------------------
+# A file-wide "any sha256 exists" check lets a second url (on_linux block,
+# resource) through with no digest.
+setup_fake_bin
+cat >"$fake_bin_dir/ruby" <<'EOF2'
+#!/usr/bin/env bash
+[ "$1" = "-c" ] || exit 1
+echo "Syntax OK"
+exit 0
+EOF2
+chmod +x "$fake_bin_dir/ruby"
+
+scratch="$(mktemp -d)"
+mkdir -p "$scratch/Formula" "$scratch/Casks"
+cat >"$scratch/Formula/a.rb" <<'EOF2'
+class A < Formula
+  url "https://github.com/tuna-os/a/x.tgz"
+  sha256 "3333333333333333333333333333333333333333333333333333333333333333"
+  on_linux do
+    url "https://github.com/tuna-os/a/y.tgz"
+  end
+end
+EOF2
+out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
+assert_exit "url-without-sha256: exits 1" 1 "$code"
+assert_contains "url-without-sha256: names the file" "FAIL: Formula/a.rb" "$out"
+rm -rf "$scratch"
+
+scratch="$(mktemp -d)"
+mkdir -p "$scratch/Formula" "$scratch/Casks"
+cat >"$scratch/Formula/a.rb" <<'EOF2'
+class A < Formula
+  on_macos do
+    url "https://github.com/tuna-os/a/x.tgz"
+    sha256 "3333333333333333333333333333333333333333333333333333333333333333"
+  end
+  on_linux do
+    url "https://github.com/tuna-os/a/y.tgz"
+    sha256 "4444444444444444444444444444444444444444444444444444444444444444"
+  end
+end
+EOF2
+out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
+assert_exit "multi-platform-pinned: exits 0" 0 "$code"
+rm -rf "$scratch"
+teardown_fake_bin
+
 # --- Case 2b: a GoReleaser-generated formula must be disabled for Renovate --
 # Renovate's homebrew manager rewrites only the first url/sha256 of a formula,
 # which corrupts a multi-platform generated one. The validator must reject a
@@ -257,6 +304,66 @@ else
     assert_contains "neither-present: warns" "WARNING: Neither ruby nor brew found" "$out"
     rm -rf "$scratch"
 fi
+
+# --- Case 5: download URL / digest checks -----------------------------------
+# Each fixture is one formula; the checks need no ruby or brew, but a stub
+# ruby keeps the syntax step out of the way.
+setup_fake_bin
+cat >"$fake_bin_dir/ruby" <<'EOF2'
+#!/usr/bin/env bash
+[ "$1" = "-c" ] || exit 1
+echo "Syntax OK"
+exit 0
+EOF2
+chmod +x "$fake_bin_dir/ruby"
+
+GOOD_URL='url "https://github.com/tuna-os/foo/archive/refs/tags/v1.0.0.tar.gz"'
+GOOD_SHA='sha256 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"'
+
+# run_fixture <body>: writes Formula/foo.rb with the body, sets out and code.
+run_fixture() {
+    scratch="$(mktemp -d)"
+    mkdir -p "$scratch/Formula" "$scratch/Casks"
+    printf 'class Foo < Formula\n%s\nend\n' "$1" >"$scratch/Formula/foo.rb"
+    out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
+    rm -rf "$scratch"
+}
+
+run_fixture "  $GOOD_URL
+  $GOOD_SHA"
+assert_exit "in-org fixture: exits 0" 0 "$code"
+assert_contains "in-org fixture: reports ok" "ok: Formula/foo.rb" "$out"
+
+run_fixture "  url \"https://example.com/foo.tar.gz\"
+  $GOOD_SHA"
+assert_exit "url outside org: exits 1" 1 "$code"
+assert_contains "url outside org: message" "download URL is not under https://github.com/tuna-os/" "$out"
+
+run_fixture "  $GOOD_URL
+  head \"https://github.com/evil/foo.git\"
+  $GOOD_SHA"
+assert_exit "head outside org: exits 1" 1 "$code"
+assert_contains "head outside org: message" "download URL is not under https://github.com/tuna-os/" "$out"
+
+run_fixture "  $GOOD_URL
+  sha256 :no_check"
+assert_exit "sha256 :no_check: exits 1" 1 "$code"
+assert_contains "sha256 :no_check: message" "sha256 :no_check disables download verification" "$out"
+
+run_fixture "  $GOOD_URL
+  sha256 \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde\""
+assert_exit "63-char digest: exits 1" 1 "$code"
+assert_contains "63-char digest: message" "sha256 must be 64 lowercase hex characters" "$out"
+
+run_fixture "  $GOOD_URL
+  sha256 \"0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF\""
+assert_exit "uppercase digest: exits 1" 1 "$code"
+assert_contains "uppercase digest: message" "sha256 must be 64 lowercase hex characters" "$out"
+
+run_fixture "  $GOOD_URL"
+assert_exit "missing sha256: exits 1" 1 "$code"
+assert_contains "missing sha256: message" "0 pinned sha256 line(s)" "$out"
+teardown_fake_bin
 
 echo
 echo "$pass passed, $fail failed"

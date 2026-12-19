@@ -69,8 +69,17 @@ while IFS= read -r -d '' file; do
         fi
     done < <(grep -nE '^[[:space:]]*sha256[[:space:]]+"' "$file" || true)
 
-    if ! grep -qE '^[[:space:]]*sha256[[:space:]]+"' "$file"; then
-        fail "$file: no pinned sha256 — every download must be digest-pinned"
+    # Every url needs a digest of its own; one sha256 anywhere in the file
+    # must not cover a second url.
+    # A livecheck block's url names a page to poll, not a download.
+    url_count="$(awk '
+        /^[[:space:]]*livecheck[[:space:]]+do/ { skip = 1; next }
+        skip && /^[[:space:]]*end[[:space:]]*$/ { skip = 0; next }
+        !skip && /^[[:space:]]*url[[:space:]]+"/ { n++ }
+        END { print n + 0 }' "$file")"
+    sha_count="$(grep -cE '^[[:space:]]*sha256[[:space:]]+"' "$file" || true)"
+    if [ "$sha_count" -eq 0 ] || [ "$url_count" -ne "$sha_count" ]; then
+        fail "$file: $url_count url line(s) but $sha_count pinned sha256 line(s) — every download must be digest-pinned"
     fi
 
     # A launcher that extends LD_LIBRARY_PATH with a bare "$LD_LIBRARY_PATH"
