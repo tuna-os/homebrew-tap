@@ -6,6 +6,7 @@ workflows:
     '.github/workflows/actions-security.yml':
         - 'actions/checkout@v7.0.1'
         - 'zizmorcore/zizmor-action@v0.9.2'
+    '.github/workflows/bluefin-cli-pr.yml': []
     '.github/workflows/ci.yml':
         - 'actions/checkout@v7.0.1'
         - 'homebrew/actions@main'

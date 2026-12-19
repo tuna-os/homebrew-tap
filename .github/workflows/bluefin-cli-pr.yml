@@ -1,0 +1,66 @@
+name: Bluefin CLI release PR
+
+# bluefin-cli's GoReleaser job pushes formula updates to a per-release branch
+# (bluefin-cli-<version>) with the tap deploy key instead of pushing straight
+# to main (tuna-os/homebrew-tap#92). This workflow opens a pull request for
+# that branch using GITHUB_TOKEN. Pull requests opened by GITHUB_TOKEN do not
+# trigger pull_request workflows, so ci.yml and actions-security.yml also run
+# on pushes to bluefin-cli-* branches; no actions: write is needed.
+# The repository setting 'Allow GitHub Actions to create and approve pull
+# requests' must be on, or the POST that opens the pull request returns 403.
+
+on:
+  push:
+    branches:
+      - 'bluefin-cli-*'
+
+permissions: {}
+
+concurrency:
+  group: bluefin-cli-pr-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  open-pr:
+    name: Open PR
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Open pull request if missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          BRANCH: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.sha }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+
+          existing_pr="$(gh api --method GET "repos/${REPO}/pulls" \
+            -f "state=open" \
+            -f "head=${REPO_OWNER}:${BRANCH}" \
+            -f "base=main" \
+            --jq '.[0].html_url // empty')"
+
+          if [ -n "$existing_pr" ]; then
+            echo "Pull request already open: ${existing_pr}"
+          else
+            subject="${COMMIT_MSG%%$'\n'*}"
+            subject="${subject%$'\r'}"
+            title="${subject:-"chore(formula): update bluefin-cli (${BRANCH})"}"
+            body="$(printf 'Automated pull request for bluefin-cli formula update from branch %s (%s).\n\nTap checks (ci.yml and actions-security.yml) run on the branch push, because pull requests opened with GITHUB_TOKEN do not trigger pull_request workflows.\n' "$BRANCH" "$HEAD_SHA")"
+
+            pr_url="$(jq -n \
+              --arg title "$title" \
+              --arg head "$BRANCH" \
+              --arg base "main" \
+              --arg body "$body" \
+              '{title: $title, head: $head, base: $base, body: $body}' \
+              | gh api --method POST "repos/${REPO}/pulls" --input - --jq '.html_url')"
+            echo "Opened pull request: ${pr_url}"
+          fi
