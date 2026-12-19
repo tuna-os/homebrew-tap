@@ -49,8 +49,12 @@ jobs:
         run: |
           all() { echo tap=true >> "$GITHUB_OUTPUT"; exit 0; }
           [[ "$EVENT" == pull_request && -n "$BASE" && -n "$HEAD" ]] || all
-          git diff --no-renames --name-only "$BASE...$HEAD" > changed-paths 2>/dev/null || all
-          if grep -qE '^(Formula/|Casks/|scripts/|\.github/workflows/ci\.yml$)' changed-paths; then
+          # -z: NUL-separated, never C-quoted, so a path with spaces or
+          # non-ASCII bytes cannot hide behind a leading quote and skip the gate.
+          git diff -z --no-renames --name-only "$BASE...$HEAD" > changed-paths 2>/dev/null || all
+          # renovate.json is selected too: it decides which files Renovate may
+          # edit, and the validator enforces rules that depend on it.
+          if grep -zqE '^(Formula/|Casks/|scripts/|\.github/workflows/ci\.yml$|renovate\.json$)' changed-paths; then
             echo tap=true >> "$GITHUB_OUTPUT"
           else
             echo tap=false >> "$GITHUB_OUTPUT"
