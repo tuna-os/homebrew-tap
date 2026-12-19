@@ -81,6 +81,9 @@ jobs:
       - name: Run validator regression suite
         run: bash scripts/test-validate-tap.sh
 
+      - name: Run Auto-QA tuner tests
+        run: node --test scripts/test-auto-qa-tuner.mjs
+
       - name: Validate formulas and casks
         run: bash scripts/validate-tap.sh
 
