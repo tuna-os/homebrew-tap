@@ -30,7 +30,7 @@ assert_contains() {
         echo "  ok: $desc"
         pass=$((pass + 1))
     else
-        echo "  FAIL: $desc (expected output to contain: $needle)" >&2
+        echo "  FAIL: $desc (expected output to contain: $needle; got: $haystack)" >&2
         fail=$((fail + 1))
     fi
 }
@@ -364,6 +364,55 @@ run_fixture "  $GOOD_URL"
 assert_exit "missing sha256: exits 1" 1 "$code"
 assert_contains "missing sha256: message" "every download must be digest-pinned" "$out"
 teardown_fake_bin
+
+# --- Case 6: the CI selector handles all changed paths ---------------------
+# Extract the actual `sel` run block so the regression test exercises the
+# workflow implementation rather than a copy of its matching expression.
+selector_scratch="$(mktemp -d)"
+selector_script="$selector_scratch/selector.sh"
+awk '
+    $0 == "      - id: sel" { in_sel = 1; next }
+    in_sel && $0 == "        run: |" { in_run = 1; next }
+    in_run && $0 == "  validate-tap:" { exit }
+    in_run { sub(/^          /, ""); print }
+' "$REPO_ROOT/.github/workflows/ci.yml" >"$selector_script"
+
+selector_fixture() {
+    local name="$1" expected="$2"
+    shift 2
+    local repo="$selector_scratch/$name" base head path
+    mkdir -p "$repo"
+    git -C "$repo" init -q
+    git -C "$repo" config user.name "Selector test"
+    git -C "$repo" config user.email "selector-test@example.invalid"
+    git -C "$repo" config core.quotePath true
+    echo base >"$repo/README.md"
+    git -C "$repo" add README.md
+    git -C "$repo" commit -qm base
+    base="$(git -C "$repo" rev-parse HEAD)"
+    for path in "$@"; do
+        mkdir -p "$repo/$(dirname "$path")"
+        : >"$repo/$path"
+    done
+    git -C "$repo" add --all
+    git -C "$repo" commit -qm change
+    head="$(git -C "$repo" rev-parse HEAD)"
+    (cd "$repo" && EVENT=pull_request BASE="$base" HEAD="$head" \
+        GITHUB_OUTPUT="$repo/output" bash "$selector_script")
+    assert_contains "selector-$name" "tap=$expected" "$(cat "$repo/output")"
+}
+
+selector_fixture formula-ascii true Formula/b.rb
+selector_fixture formula-nonascii true 'Formula/é.rb'
+selector_fixture formula-subdir true 'Formula/é/a.rb'
+selector_fixture cask-quote true 'Casks/a"b.rb'
+selector_fixture scripts-tab true $'scripts/a\tb.sh'
+selector_fixture renovate true renovate.json
+selector_fixture workflow true .github/workflows/ci.yml
+selector_fixture docs-only false README.md
+selector_fixture docs-nonascii false 'docs-é.md'
+selector_fixture lookalike false notFormula/a.rb x/renovate.json
+rm -rf "$selector_scratch"
 
 echo
 echo "$pass passed, $fail failed"

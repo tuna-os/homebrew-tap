@@ -94,8 +94,8 @@ the pull request reports the repository's current validation state.
 
 For a change to Markdown only, CI skips the validation and test jobs in
 `ci.yml`. The `Select checks` job examines the changed files. It starts these
-jobs only when the change includes `Formula/`, `Casks/`, `scripts/` or
-`ci.yml`. One other check runs:
+jobs only when the change includes `Formula/`, `Casks/`, `scripts/`,
+`renovate.json` or `ci.yml`. One other check runs:
 
 - The `actions-security` check (`.github/workflows/actions-security.yml`)
   runs on all pull requests. It compares the workflow action pins with
