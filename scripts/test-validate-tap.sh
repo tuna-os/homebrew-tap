@@ -254,12 +254,16 @@ cask "$1" do
 end
 EOF
 }
+# shellcheck disable=SC2016
 write_launcher_cask guarded-append '$this_dir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}'
+# shellcheck disable=SC2016
 write_launcher_cask guarded-prepend '${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$this_dir/usr/lib'
 out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
 assert_exit "guarded-library-path: exits 0" 0 "$code"
 
+# shellcheck disable=SC2016
 write_launcher_cask append '$this_dir/usr/lib:$LD_LIBRARY_PATH'
+# shellcheck disable=SC2016
 write_launcher_cask prepend '${LD_LIBRARY_PATH}:$this_dir/usr/lib'
 out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
 assert_exit "unguarded-library-path: exits 1" 1 "$code"
