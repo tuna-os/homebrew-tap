@@ -81,6 +81,16 @@ jobs:
       - name: Run validator regression suite
         run: bash scripts/test-validate-tap.sh
 
+      - name: Install ShellCheck v0.11.0
+        run: |
+          curl --fail --location --output "$RUNNER_TEMP/shellcheck.tar.xz" \
+            https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-v0.11.0" >> "$GITHUB_PATH"
+
+      - name: Lint shell scripts
+        run: shellcheck scripts/*.sh
+
       - name: Run Auto-QA tuner tests
         run: node --test scripts/test-auto-qa-tuner.mjs
 
