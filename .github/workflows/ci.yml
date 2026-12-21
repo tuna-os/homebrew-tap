@@ -14,6 +14,7 @@ on:
       - "Formula/**"
       - "Casks/**"
       - "scripts/**"
+      - "renovate.json"
       - ".github/workflows/ci.yml"
   # No path filter on pull_request: a required check that never starts stays
   # pending forever. The `changes` job below decides what actually runs, and a
@@ -29,10 +30,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Says whether the diff touches anything the checks below read. Anything that
-  # is not a pull request, or whose diff cannot be computed, runs everything,
-  # and the gated jobs also run when this job fails, so a broken selector can
-  # never turn a required check into a vacuous skip.
+  # Says whether the diff touches Formula/, Casks/, scripts/, renovate.json, or
+  # this workflow. Non-PR events and diffs that cannot be computed run
+  # everything, and the gated jobs also run when this job fails, so a broken
+  # selector can never turn a required check into a vacuous skip.
   changes:
     name: Select checks
     runs-on: ubuntu-26.04
@@ -52,8 +53,8 @@ jobs:
         run: |
           all() { echo tap=true >> "$GITHUB_OUTPUT"; exit 0; }
           [[ "$EVENT" == pull_request && -n "$BASE" && -n "$HEAD" ]] || all
-          git diff --no-renames --name-only "$BASE...$HEAD" > changed-paths 2>/dev/null || all
-          if grep -qE '^(Formula/|Casks/|scripts/|\.github/workflows/ci\.yml$)' changed-paths; then
+          git diff --no-renames --name-only -z "$BASE...$HEAD" > changed-paths 2>/dev/null || all
+          if grep -qzE '^(Formula/|Casks/|scripts/|renovate\.json$|\.github/workflows/ci\.yml$)' changed-paths; then
             echo tap=true >> "$GITHUB_OUTPUT"
           else
             echo tap=false >> "$GITHUB_OUTPUT"
