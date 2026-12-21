@@ -339,6 +339,13 @@ run_fixture "  url \"https://example.com/foo.tar.gz\"
 assert_exit "url outside org: exits 1" 1 "$code"
 assert_contains "url outside org: message" "download URL is not under https://github.com/tuna-os/" "$out"
 
+run_fixture "  url \"github.com/tuna-os/foo/archive/refs/tags/v1.0.0.tar.gz\"
+  url \"https://example.com/also-invalid.tar.gz\"
+  $GOOD_SHA"
+assert_exit "scheme-less url: exits 1" 1 "$code"
+assert_contains "scheme-less url: names the file and reports the prefix failure" "FAIL: Formula/foo.rb:2: download URL is not under https://github.com/tuna-os/" "$out"
+assert_contains "scheme-less url: still checks the following URL" "FAIL: Formula/foo.rb:3: download URL is not under https://github.com/tuna-os/" "$out"
+
 run_fixture "  $GOOD_URL
   head \"https://github.com/evil/foo.git\"
   $GOOD_SHA"
