@@ -50,7 +50,7 @@ while IFS= read -r -d '' file; do
     # the org means a repointed download cannot pass review as a digest bump.
     while IFS= read -r entry; do
         line_number="${entry%%:*}"
-        url="$(printf '%s' "${entry#*:}" | grep -oE '[a-z]+://[^"]+' | head -n 1)"
+        url="$(printf '%s' "${entry#*:}" | grep -oE '[a-z]+://[^"]+' | head -n 1 || true)"
         case "$url" in
             "$ALLOWED_URL_PREFIX"*) ;;
             *) fail "$file:$line_number: download URL is not under $ALLOWED_URL_PREFIX: ${url:-<unparsed>}" ;;
