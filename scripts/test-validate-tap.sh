@@ -119,10 +119,10 @@ scratch="$(mktemp -d)"
 mkdir -p "$scratch/Formula" "$scratch/Casks"
 cat >"$scratch/Formula/a.rb" <<'EOF2'
 class A < Formula
-  url "https://github.com/tuna-os/a/x.tgz"
+  url "https://github.com/tuna-os/a/releases/download/v1.0.0/x.tgz"
   sha256 "3333333333333333333333333333333333333333333333333333333333333333"
   on_linux do
-    url "https://github.com/tuna-os/a/y.tgz"
+    url "https://github.com/tuna-os/a/releases/download/v1.0.0/y.tgz"
   end
 end
 EOF2
@@ -136,11 +136,11 @@ mkdir -p "$scratch/Formula" "$scratch/Casks"
 cat >"$scratch/Formula/a.rb" <<'EOF2'
 class A < Formula
   on_macos do
-    url "https://github.com/tuna-os/a/x.tgz"
+    url "https://github.com/tuna-os/a/releases/download/v1.0.0/x.tgz"
     sha256 "3333333333333333333333333333333333333333333333333333333333333333"
   end
   on_linux do
-    url "https://github.com/tuna-os/a/y.tgz"
+    url "https://github.com/tuna-os/a/releases/download/v1.0.0/y.tgz"
     sha256 "4444444444444444444444444444444444444444444444444444444444444444"
   end
 end
@@ -374,6 +374,78 @@ assert_contains "uppercase digest: message" "sha256 must be 64 lowercase hex cha
 run_fixture "  $GOOD_URL"
 assert_exit "missing sha256: exits 1" 1 "$code"
 assert_contains "missing sha256: message" "every download must be digest-pinned" "$out"
+
+# Every spelling of a download is checked, not only a line that starts with
+# `url "`. expect_reject <desc> <message> <body>
+expect_reject() {
+    run_fixture "$3"
+    assert_exit "$1: exits 1" 1 "$code"
+    assert_contains "$1: message" "FAIL: Formula/foo.rb$2" "$out"
+}
+OUTSIDE='download URL is not under https://github.com/tuna-os/: https://evil.example/'
+UNPUBLISHED='download URL is not a release asset or tag archive'
+
+expect_reject "single-quoted url" ":2: ${OUTSIDE}x.tar.gz" "  url 'https://evil.example/x.tar.gz'
+  $GOOD_SHA"
+expect_reject "url with parentheses" ":2: ${OUTSIDE}x.tar.gz" "  url(\"https://evil.example/x.tar.gz\")
+  $GOOD_SHA"
+expect_reject "url after another statement" ":2: ${OUTSIDE}x.tar.gz" "  desc \"x\"; url \"https://evil.example/x.tar.gz\"
+  $GOOD_SHA"
+expect_reject "url after homepage" ":2: ${OUTSIDE}x.tar.gz" "  homepage \"https://tunaos.org\"; url \"https://evil.example/x.tar.gz\"
+  $GOOD_SHA"
+expect_reject "url argument on the next line" ":3: ${OUTSIDE}x.tar.gz" "  url(
+    \"https://evil.example/x.tar.gz\")
+  $GOOD_SHA"
+expect_reject "scheme-less single-quoted url" ":2: download URL is not under" "  url 'evil.example/x.tar.gz'
+  $GOOD_SHA"
+expect_reject "mirror" ":3: ${OUTSIDE}x.tar.gz" "  $GOOD_URL
+  mirror \"https://evil.example/x.tar.gz\"
+  $GOOD_SHA"
+expect_reject "bottle root_url" ":5: ${OUTSIDE}bottles" "  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://evil.example/bottles\"
+  end"
+expect_reject "dot segment" ":2: download URL has a dot segment" "  url \"https://github.com/tuna-os/../evil-org/x/releases/download/v1/x.tar.gz\"
+  $GOOD_SHA"
+expect_reject "encoded dot segment" ":2: download URL has a dot segment" "  url \"https://github.com/tuna-os/%2E%2e/evil-org/x/releases/download/v1/x.tar.gz\"
+  $GOOD_SHA"
+expect_reject ":no_check inside a block" ":4: sha256 :no_check disables download verification" "  $GOOD_URL
+  $GOOD_SHA
+  resource(\"r\") { $GOOD_URL; sha256 :no_check }"
+expect_reject "git url" ":2: git download cannot be digest-pinned" "  url \"https://github.com/tuna-os/x.git\", branch: \"main\"
+  $GOOD_SHA"
+expect_reject "git url after a git head" ":2: git download cannot be digest-pinned" "  head \"https://github.com/tuna-os/x.git\"; url \"https://github.com/tuna-os/x.git\"
+  $GOOD_SHA"
+expect_reject "single-quoted url without its own digest" ": 2 url(s) but 1 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  resource(\"r\") { url 'https://github.com/tuna-os/foo/releases/download/v1/r.bin' }"
+expect_reject "malformed digest in a block" ":4: sha256 must be 64 lowercase hex characters: abc" "  $GOOD_URL
+  $GOOD_SHA
+  resource(\"r\") { $GOOD_URL; sha256('abc') }"
+
+# GitHub serves unmerged pull request commits under the org prefix too.
+expect_reject "commit archive" ":2: $UNPUBLISHED" "  url \"https://github.com/tuna-os/foo/archive/0123456789abcdef0123456789abcdef01234567.tar.gz\"
+  $GOOD_SHA"
+expect_reject "pull request archive" ":2: $UNPUBLISHED" "  url \"https://github.com/tuna-os/foo/archive/refs/pull/7/head.tar.gz\"
+  $GOOD_SHA"
+expect_reject "raw file at a commit" ":2: $UNPUBLISHED" "  url \"https://github.com/tuna-os/foo/raw/0123456789abcdef0123456789abcdef01234567/foo.rb\"
+  $GOOD_SHA"
+
+# shellcheck disable=SC2016
+run_fixture '  # Docs: https://docs.brew.sh/Formula-Cookbook, never sha256 :no_check
+  homepage "https://tunaos.org/foo"
+  '"$GOOD_URL"' # see https://docs.brew.sh/
+  '"$GOOD_SHA"'
+  head "https://github.com/tuna-os/foo.git", branch: "main"
+  livecheck do
+    url "https://github.com/tuna-os/foo/releases.atom"
+  end
+  bottle do
+    root_url "https://github.com/tuna-os/foo/releases/download/v1.0.0"
+  end
+  resource("r") { url('"'https://github.com/tuna-os/foo/releases/download/v#{version}/r.bin'"'); '"$GOOD_SHA"' }'
+assert_exit "comment, homepage, git head, feed, bottle, block resource: exits 0" 0 "$code"
 teardown_fake_bin
 
 # --- Case 6: the CI selector handles all changed paths ---------------------
