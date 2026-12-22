@@ -77,11 +77,19 @@ version or `sha256` is overwritten by the next release, so fix it upstream.
 It is named `corral-vm` only to avoid clashing with homebrew/core's unrelated
 `corral`; the installed command is still `corral`.
 
-Tavern's pipeline updates only the cask version and checksums. It can now
-write here: `github-actions[bot]` pushed the v0.1.66 bump (3760176,
-2026-12-01) with no pull request, and no workflow in this repository touches
-the cask. Version bumps no longer need a manual PR. Cask structure and
-lifecycle changes belong in this repository.
+Tavern's pipeline updates only the cask version and checksums. Cask structure
+and lifecycle changes belong in this repository. Its direct pushes put
+v0.1.66, v0.1.67, v0.1.69 and v0.1.70 on `main` before `Test casks` could gate
+them. The cask is pinned back to v0.1.65 because later releases were reported
+to segfault at launch on Linux
+([#100](https://github.com/tuna-os/homebrew-tap/issues/100),
+[#108](https://github.com/tuna-os/homebrew-tap/issues/108)).
+
+`bluefin-cli-pr.yml` now opens a pull request for any `tavern-cask-<version>`
+branch, as it does for `bluefin-cli-<version>`, and the checks run on the
+branch push. Tavern's `update-homebrew-tap.yml` still has to switch to pushing
+that branch; until it does, it can still push to `main`. Merge a Tavern bump
+only with `Test casks` green.
 
 ## The tavern cask's IDs are pinned to the released binary, not to Tavern's tree
 

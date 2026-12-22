@@ -426,6 +426,27 @@ selector_fixture docs-nonascii false 'docs-é.md'
 selector_fixture lookalike false notFormula/a.rb x/renovate.json
 rm -rf "$selector_scratch"
 
+# --- Case 7: publisher branches start the PR workflow and every check -------
+# A publisher branch missing from one push trigger would get a pull request
+# without its checks, or checks without a pull request (#92, #100).
+push_branches() {
+    awk '
+        /^  push:/ { in_push = 1; next }
+        in_push && /^(  )?[^ ]/ { exit }
+        in_push && /^ *#/ { next }
+        in_push && /^    branches:/ { in_branches = 1; print; next }
+        in_push && /^    [^ ]/ { in_branches = 0 }
+        in_branches { print }
+    ' "$REPO_ROOT/.github/workflows/$1" | tr -d "\"'"
+}
+
+for workflow in bluefin-cli-pr.yml ci.yml actions-security.yml; do
+    branches="$(push_branches "$workflow")"
+    for prefix in 'bluefin-cli-*' 'tavern-cask-*'; do
+        assert_contains "publisher-branch: $workflow runs on $prefix" "$prefix" "$branches"
+    done
+done
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

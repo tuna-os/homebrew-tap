@@ -1,11 +1,16 @@
-name: Bluefin CLI release PR
+name: Publisher release PR
 
-# bluefin-cli's GoReleaser job pushes formula updates to a per-release branch
-# (bluefin-cli-<version>) with the tap deploy key instead of pushing straight
-# to main (tuna-os/homebrew-tap#92). This workflow opens a pull request for
-# that branch using GITHUB_TOKEN. Pull requests opened by GITHUB_TOKEN do not
-# trigger pull_request workflows, so ci.yml and actions-security.yml also run
-# on pushes to bluefin-cli-* branches; no actions: write is needed.
+# Upstream release jobs push their tap update to a per-release branch instead
+# of pushing straight to main, so the checks run before the merge:
+#   bluefin-cli-<version>  bluefin-cli's GoReleaser job (tuna-os/homebrew-tap#92)
+#   tavern-cask-<version>  Tavern's update-homebrew-tap.yml (tuna-os/homebrew-tap#100),
+#                          once it stops pushing to main
+# This workflow opens a pull request for that branch using GITHUB_TOKEN. Pull
+# requests opened by GITHUB_TOKEN do not trigger pull_request workflows, so
+# ci.yml and actions-security.yml also run on pushes to these branches; no
+# actions: write is needed. Keep the branch lists in all three files the same.
+# The publisher must push with its own credential (a deploy key or token): a
+# push made with this repository's GITHUB_TOKEN starts no workflow.
 # The repository setting 'Allow GitHub Actions to create and approve pull
 # requests' must be on, or the POST that opens the pull request returns 403.
 
@@ -13,11 +18,12 @@ on:
   push:
     branches:
       - 'bluefin-cli-*'
+      - 'tavern-cask-*'
 
 permissions: {}
 
 concurrency:
-  group: bluefin-cli-pr-${{ github.ref_name }}
+  group: publisher-pr-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -52,8 +58,8 @@ jobs:
           else
             subject="${COMMIT_MSG%%$'\n'*}"
             subject="${subject%$'\r'}"
-            title="${subject:-"chore(formula): update bluefin-cli (${BRANCH})"}"
-            body="$(printf 'Automated pull request for bluefin-cli formula update from branch %s (%s).\n\nTap checks (ci.yml and actions-security.yml) run on the branch push, because pull requests opened with GITHUB_TOKEN do not trigger pull_request workflows.\n' "$BRANCH" "$HEAD_SHA")"
+            title="${subject:-"chore: update tap from ${BRANCH}"}"
+            body="$(printf 'Automated pull request for the publisher update on branch %s (%s).\n\nTap checks (ci.yml and actions-security.yml) run on the branch push, because pull requests opened with GITHUB_TOKEN do not trigger pull_request workflows.\n' "$BRANCH" "$HEAD_SHA")"
 
             pr_url="$(jq -n \
               --arg title "$title" \
