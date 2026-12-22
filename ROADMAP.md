@@ -14,7 +14,9 @@ installable and stays installable, not by the number of formula files added.
 - **Publisher model:** Each upstream repository's release workflow opens (or
   pushes, pending PR-only branch rules) the tap bump: GoReleaser for
   `bluefin-cli`, `release-brew.yml` for `corral-vm`, and
-  `update-homebrew-tap.yml` for `tavern`. Renovate is disabled for
+  `update-homebrew-tap.yml` for `tavern` (it moves from direct pushes to a
+  `tavern-cask-<version>` branch, for which this tap opens the PR, once the
+  Tavern follow-up lands). Renovate is disabled for
   GoReleaser-generated `Formula/bluefin-cli.rb` (`renovate.json`).
 - **Pre-merge and install smoke-test contract:** `scripts/validate-tap.sh`
   enforces per-file Ruby syntax, `https://github.com/tuna-os/` download URLs,
@@ -38,7 +40,7 @@ installable and stays installable, not by the number of formula files added.
 | --- | --- | --- | --- | --- | --- |
 | `bluefin-cli` | `Formula/bluefin-cli.rb` at v0.15.14 (admitted) | v0.15.14 (2026-12-13) | GitHub Releases; automated by GoReleaser `brews` in `tuna-os/bluefin-cli` (Renovate disabled) | `@hanthor` | `validate-tap.sh`; no CI install check yet; direct pushes bypass pre-merge CI ([#92](https://github.com/tuna-os/homebrew-tap/issues/92)) |
 | `corral-vm` | `Formula/corral-vm.rb` at v0.7.1 | v0.7.2 (2026-12-05) | GitHub Releases / tags; `release-brew.yml` in `tuna-os/corral` (PR rights pending; Renovate PR [#102](https://github.com/tuna-os/homebrew-tap/pull/102) open >48h) | `@hanthor` | `validate-tap.sh`, `brew audit`, Linux `brew install` + `brew test` (`ci.yml`); no macOS check |
-| `tavern` | `Casks/tavern.rb` at v0.1.69 | v0.1.69 (2026-12-12) | GitHub Releases; automated by `update-homebrew-tap.yml` in `tuna-os/Tavern` (pushes version + checksums directly) | `@hanthor` | `validate-tap.sh`, `brew audit`, Linux Xvfb launch (`ci.yml`); red since v0.1.66 ([#100](https://github.com/tuna-os/homebrew-tap/issues/100), [#108](https://github.com/tuna-os/homebrew-tap/issues/108), revert PR [#110](https://github.com/tuna-os/homebrew-tap/pull/110)); no macOS check |
+| `tavern` | `Casks/tavern.rb` at v0.1.65 (pinned) | v0.1.70 or later (bumped here 2026-12-14 in d86a1b9; not rechecked) | GitHub Releases; automated by `update-homebrew-tap.yml` in `tuna-os/Tavern` (version + checksums; pushes directly until it switches to a `tavern-cask-<version>` branch plus PR) | `@hanthor` | `validate-tap.sh`, `brew audit`, Linux Xvfb launch (`ci.yml`); v0.1.66 and later reported to segfault ([#100](https://github.com/tuna-os/homebrew-tap/issues/100), [#108](https://github.com/tuna-os/homebrew-tap/issues/108)), reverted to v0.1.65 in 4356e4a ([#132](https://github.com/tuna-os/homebrew-tap/pull/132)); no macOS check |
 
 ## Historical baseline (measured 2026-09-24)
 
@@ -102,10 +104,16 @@ under [#12](https://github.com/tuna-os/homebrew-tap/issues/12).
   target is 48 hours or less (best effort) from an eligible upstream release to
   a tap update or visible exception.
 - [ ] Confirm the cask and install/parity evidence for a working automated
-  Tavern release past v0.1.65 (v0.1.66–v0.1.69 segfault on Linux under Xvfb;
-  tracked in [#100](https://github.com/tuna-os/homebrew-tap/issues/100),
-  [#108](https://github.com/tuna-os/homebrew-tap/issues/108), and revert PR
-  [#110](https://github.com/tuna-os/homebrew-tap/pull/110)).
+  Tavern release past v0.1.65 (later releases were reported to segfault on
+  Linux under Xvfb; tracked in
+  [#100](https://github.com/tuna-os/homebrew-tap/issues/100) and
+  [#108](https://github.com/tuna-os/homebrew-tap/issues/108); the cask went
+  back to v0.1.65 in 4356e4a,
+  [#132](https://github.com/tuna-os/homebrew-tap/pull/132)).
+- [ ] Gate Tavern's bumps before they reach `main`. This tap opens a PR for
+  any `tavern-cask-<version>` branch; Tavern's `update-homebrew-tap.yml` still
+  has to push that branch instead of `main`
+  ([#100](https://github.com/tuna-os/homebrew-tap/issues/100)).
 - [ ] Let corral-vm's publisher open its own pull request. corral publishes
   through its `release-brew.yml` (see AGENTS.md), not GoReleaser. For v0.7.0
   it pushed the bump branch, but its `COMMITTER_TOKEN` got HTTP 403 when it
@@ -154,7 +162,7 @@ of allowing them to become silent, stale installation paths.
 
 | Measure | Target |
 | --- | --- |
-| Eligible release to tap update or exception | 48 hours or less, best effort (2026-12-13: `bluefin-cli` current at v0.15.14; `tavern` at v0.1.69 with Linux `Test casks` red since v0.1.66 (#100); `corral-vm` at v0.7.1 with v0.7.2 PR #102 open 8 days) |
+| Eligible release to tap update or exception | 48 hours or less, best effort (2026-12-13: `bluefin-cli` current at v0.15.14; `tavern` pinned to v0.1.65 since 2026-12-19, visible exception #100; `corral-vm` at v0.7.1 with v0.7.2 PR #102 open 8 days) |
 | Supported entries with a named owner | 100% (`@hanthor` owns all 3 entries) |
 | Scheduled install checks passing | 100% (pre-merge Linux checks exist for `corral-vm` and `tavern`; scheduled checks, `bluefin-cli`, and macOS checks remain open) |
 | Advertised pending entries without an owner/tracker | 0 |
