@@ -418,6 +418,7 @@ selector_fixture formula-nonascii true 'Formula/é.rb'
 selector_fixture formula-subdir true 'Formula/é/a.rb'
 selector_fixture cask-quote true 'Casks/a"b.rb'
 selector_fixture scripts-tab true $'scripts/a\tb.sh'
+selector_fixture tests-only true tests/test-validate-tap.sh
 selector_fixture renovate true renovate.json
 selector_fixture workflow true .github/workflows/ci.yml
 selector_fixture docs-only false README.md

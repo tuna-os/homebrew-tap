@@ -21,8 +21,9 @@ Never post account credentials or API keys in issues or pull requests.
 - `Casks/` contains packaged application casks.
 - `scripts/validate-tap.sh` checks every formula and cask. It checks the Ruby
   syntax, the download URLs, and the `sha256` digests.
-- `scripts/test-validate-tap.sh` is the regression suite for the validation
+- `tests/test-validate-tap.sh` is the regression suite for the validation
   script.
+- `tests/test-auto-qa-tuner.mjs` tests `scripts/auto-qa-tuner.mjs`.
 - `README.md` lists packages that are available now or not yet added.
 - `ROADMAP.md` describes admission, ownership, freshness, and validation goals.
 
@@ -53,7 +54,7 @@ required by the syntax validation script.
    If you change `scripts/validate-tap.sh`, also run its regression suite:
 
    ```sh
-   bash scripts/test-validate-tap.sh
+   bash tests/test-validate-tap.sh
    ```
 
 4. In the pull request, name the upstream release or issue that motivates
@@ -95,7 +96,7 @@ the pull request reports the repository's current validation state.
 For a change to Markdown only, CI skips the validation and test jobs in
 `ci.yml`. The `Select checks` job examines the changed files. It starts these
 jobs only when the change includes `Formula/`, `Casks/`, `scripts/`,
-`renovate.json` or `ci.yml`. One other check runs:
+`tests/`, `renovate.json` or `ci.yml`. One other check runs:
 
 - The `actions-security` check (`.github/workflows/actions-security.yml`)
   runs on all pull requests. It compares the workflow action pins with
