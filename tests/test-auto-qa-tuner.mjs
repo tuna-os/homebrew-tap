@@ -4,7 +4,7 @@
  * (tuna-os/homebrew-tap#25).
  *
  * Dependency-free: uses only the node:test runner and node:assert/strict.
- * Run with: `node --test scripts/test-auto-qa-tuner.mjs`
+ * Run with: `node --test tests/test-auto-qa-tuner.mjs`
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -23,11 +23,10 @@ import {
   tune,
   tuneGate,
   validateConfig,
-} from "./auto-qa-tuner.mjs";
+} from "../scripts/auto-qa-tuner.mjs";
 
-const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = dirname(SCRIPTS_DIR);
-const TUNER = join(SCRIPTS_DIR, "auto-qa-tuner.mjs");
+const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const TUNER = join(REPO_ROOT, "scripts", "auto-qa-tuner.mjs");
 const REPO_CONFIG = join(REPO_ROOT, ".github", "auto-qa-tuning.json");
 
 function gate(overrides = {}) {
