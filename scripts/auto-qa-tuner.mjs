@@ -112,8 +112,10 @@ function validateObservations(observations, gateNames) {
 export function tuneGate(gate, observed, { minSampleRuns, step }) {
   const runs = observed?.runs ?? 0;
   const failures = observed?.failures ?? 0;
-  const rate = runs > 0 ? round2(failures / runs) : 0;
-  const base = { name: gate.name, runs, failures, rate, threshold: gate.alert_threshold };
+  // Decide on the raw rate; rounding first would hide a breach just above the
+  // threshold. Only the reported rate is rounded.
+  const rate = runs > 0 ? failures / runs : 0;
+  const base = { name: gate.name, runs, failures, rate: round2(rate), threshold: gate.alert_threshold };
 
   if (runs < minSampleRuns) {
     return { ...base, proposed: gate.alert_threshold, status: "insufficient-data" };
