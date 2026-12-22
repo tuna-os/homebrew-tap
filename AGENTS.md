@@ -35,8 +35,8 @@ Two details of that script are load-bearing:
 ## CI reports on every PR
 
 `ci.yml` has no path filter on `pull_request`. A `changes` job decides from the
-diff whether `Formula/**`, `Casks/**`, `scripts/**`, `renovate.json` or the
-workflow changed, and the three real jobs are skipped when none did. A skipped
+diff whether `Formula/**`, `Casks/**`, `scripts/**`, `tests/**`,
+`renovate.json` or the workflow changed, and the three real jobs are skipped when none did. A skipped
 job satisfies a required check of the same name, so `Validate formulas and
 casks` can be a required check without blocking docs-only PRs.
 
@@ -49,9 +49,9 @@ Other workflows do run on a docs-only PR:
 - `drop-bot-review-requests.yml` removes auto-requested reviewers from
   bot-authored PRs. It is not a check on content.
 
-There is no `codecov.yml`. Nothing here produces or uploads coverage (the only
-suite is `scripts/test-validate-tap.sh`, a bash regression suite for the
-validator that CI runs without coverage), so a threshold would be inert
+There is no `codecov.yml`. Nothing here produces or uploads coverage (the
+suites in `tests/`, `test-validate-tap.sh` for the validator and
+`test-auto-qa-tuner.mjs` for the tuner, run in CI without coverage), so a threshold would be inert
 configuration that looks like a gate. Add Codecov configuration only in the
 same change that adds a job that uploads a report.
 
