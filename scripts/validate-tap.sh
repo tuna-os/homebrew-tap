@@ -36,6 +36,23 @@ fi
 echo "Checking download URLs and digests..."
 
 ALLOWED_URL_PREFIX="https://github.com/tuna-os/"
+
+# A URL literal with the call that carries it, if any; or a download call
+# whose quoted argument has no scheme.
+SCHEME_RE='[A-Za-z][A-Za-z0-9+.-]*://'
+URL_RE="((^|[^A-Za-z0-9_])[a-z_]+[[:space:](]*[\"'])?${SCHEME_RE}[^\"'[:space:]]*"
+URL_RE+="|(^|[^A-Za-z0-9_])(url|mirror|root_url|head)[[:space:](]+[\"'][^\"']*"
+CALL_RE="^[^A-Za-z0-9_]?([a-z_]+)[[:space:](]*[\"'](.*)\$"
+
+# The org prefix alone is not enough: GitHub also serves unmerged pull request
+# commits under it (/archive/<commit>, /raw/<commit>, /archive/refs/pull/<n>).
+# Release assets (or their directory, for a bottle root_url), tag archives and
+# the release feed a livecheck polls all need write access to the repository.
+SEGMENT_RE='([A-Za-z0-9._+~-]|#\{[a-z_.]+\})+'
+REPO_RE="^${ALLOWED_URL_PREFIX}[A-Za-z0-9._-]+(\\.git)?\$"
+PUBLISHED_RE="^${ALLOWED_URL_PREFIX}[A-Za-z0-9._-]+/(releases/download/${SEGMENT_RE}(/${SEGMENT_RE})?"
+PUBLISHED_RE+="|archive/refs/tags/${SEGMENT_RE}\\.(tar\\.gz|zip)|releases\\.atom)\$"
+DOT_SEGMENT_RE='/\.{1,2}(/|$)|%2[Ee]'
 download_status=0
 
 fail() {
@@ -46,28 +63,51 @@ fail() {
 while IFS= read -r -d '' file; do
     file_status="$download_status"
 
-    # url and head both name something Homebrew fetches. Keeping them inside
-    # the org means a repointed download cannot pass review as a digest bump.
+    # Comments download nothing. Blank them but keep the line numbers. After
+    # code, only a quote-free comment is removed, so a "#" inside a string
+    # cannot hide the rest of its line.
+    code="$(sed -E -e 's/^[[:space:]]*#.*//' -e "s/[[:space:]]#[[:space:]][^\"']*\$//" "$file")"
+
+    # Read every URL literal, whatever call or quoting carries it (url, head,
+    # mirror, root_url, ...), plus download calls whose argument has no scheme.
+    # Keeping them inside the org means a repointed download cannot pass
+    # review as a digest bump. Only homepage may point elsewhere.
     while IFS= read -r entry; do
         line_number="${entry%%:*}"
-        url="$(printf '%s' "${entry#*:}" | grep -oE '[a-z]+://[^"]+' | head -n 1 || true)"
-        case "$url" in
-            "$ALLOWED_URL_PREFIX"*) ;;
-            *) fail "$file:$line_number: download URL is not under $ALLOWED_URL_PREFIX: ${url:-<unparsed>}" ;;
-        esac
-    done < <(grep -nE '^[[:space:]]*(url|head)[[:space:]]+"' "$file" || true)
+        url="${entry#*:}"
+        call=""
+        if [[ "$url" =~ $CALL_RE ]]; then
+            call="${BASH_REMATCH[1]}"
+            url="${BASH_REMATCH[2]}"
+        fi
+        [ "$call" != "homepage" ] || continue
+
+        if [[ "$url" != "$ALLOWED_URL_PREFIX"* ]]; then
+            fail "$file:$line_number: download URL is not under $ALLOWED_URL_PREFIX: ${url:-<unparsed>}"
+        elif [[ "$url" =~ $DOT_SEGMENT_RE ]]; then
+            fail "$file:$line_number: download URL has a dot segment: $url"
+        elif [[ "$url" =~ $REPO_RE ]] && [ "$call" = "head" ]; then
+            : # a head build follows a branch by design
+        elif [[ "$url" == *.git ]]; then
+            fail "$file:$line_number: git download cannot be digest-pinned: $url"
+        elif ! [[ "$url" =~ $PUBLISHED_RE ]]; then
+            fail "$file:$line_number: download URL is not a release asset or tag archive: $url"
+        fi
+    done < <(grep -noE "$URL_RE" <<<"$code" || true)
 
     # sha256 :no_check turns off download verification entirely.
     while IFS= read -r entry; do
         fail "$file:${entry%%:*}: sha256 :no_check disables download verification"
-    done < <(grep -nE '^[[:space:]]*sha256[[:space:]]+:no_check' "$file" || true)
+    done < <(grep -nE ':no_check' <<<"$code" || true)
 
+    sha_count=0
     while IFS= read -r entry; do
-        digest="$(printf '%s' "${entry#*:}" | grep -oE '"[^"]*"' | head -n 1 | tr -d '"')"
-        if ! printf '%s' "$digest" | grep -qE '^[0-9a-f]{64}$'; then
+        sha_count=$((sha_count + 1))
+        digest="${entry##*[\"\']}"
+        if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
             fail "$file:${entry%%:*}: sha256 must be 64 lowercase hex characters: $digest"
         fi
-    done < <(grep -nE '^[[:space:]]*sha256[[:space:]]+"' "$file" || true)
+    done < <(grep -noE "(^|[;{])[[:space:]]*sha256[[:space:](]*[\"'][^\"']*" <<<"$code" || true)
 
     # Every url needs a digest of its own; one sha256 anywhere in the file
     # must not cover a second url.
@@ -75,11 +115,10 @@ while IFS= read -r -d '' file; do
     url_count="$(awk '
         /^[[:space:]]*livecheck[[:space:]]+do/ { skip = 1; next }
         skip && /^[[:space:]]*end[[:space:]]*$/ { skip = 0; next }
-        !skip && /^[[:space:]]*url[[:space:]]+"/ { n++ }
-        END { print n + 0 }' "$file")"
-    sha_count="$(grep -cE '^[[:space:]]*sha256[[:space:]]+"' "$file" || true)"
+        !skip { n += gsub(/(^|[^A-Za-z0-9_])url[[:space:](]*["\047][A-Za-z]+:\/\//, "") }
+        END { print n + 0 }' <<<"$code")"
     if [ "$sha_count" -eq 0 ] || [ "$url_count" -ne "$sha_count" ]; then
-        fail "$file: $url_count url line(s) but $sha_count pinned sha256 line(s) — every download must be digest-pinned"
+        fail "$file: $url_count url(s) but $sha_count pinned sha256 digest(s) — every download must be digest-pinned"
     fi
 
     # A launcher that extends LD_LIBRARY_PATH with a bare "$LD_LIBRARY_PATH"
