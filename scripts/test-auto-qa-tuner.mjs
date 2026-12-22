@@ -93,6 +93,26 @@ describe("tuneGate", () => {
     assert.equal(out.status, "steady");
   });
 
+  it("reports a breach when the raw rate exceeds the threshold but rounds onto it", () => {
+    const opts = { minSampleRuns: 5, step: 0.05 };
+    const out = tuneGate(gate(), { runs: 1000, failures: 204 }, opts);
+    assert.equal(out.status, "breach");
+    assert.equal(out.proposed, 0.2);
+    assert.equal(out.rate, 0.2); // the reported rate stays rounded
+    assert.equal(tuneGate(gate(), { runs: 1000, failures: 200 }, opts).status, "steady");
+  });
+
+  it("is steady when the raw rate is below the threshold but rounds above it", () => {
+    const out = tuneGate(
+      gate({ alert_threshold: 0.207 }),
+      { runs: 1000, failures: 206 },
+      { minSampleRuns: 5, step: 0.05 },
+    );
+    assert.equal(out.rate, 0.21);
+    assert.equal(out.status, "steady");
+    assert.equal(out.proposed, 0.207);
+  });
+
   it("never tightens below min_threshold", () => {
     const g = gate({ alert_threshold: 0.06, min_threshold: 0.05 });
     const out = tuneGate(g, { runs: 20, failures: 0 }, { minSampleRuns: 5, step: 0.05 });
