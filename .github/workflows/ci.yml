@@ -155,6 +155,14 @@ jobs:
           # timeout to kill it (exit 124 = healthy launch; anything else is a
           # startup crash, e.g. an unresolvable bundled library).
           # timeout's 124 must not trip bash -e before we capture it.
+          # Headless runners may have no DRI3 device: Mesa warns "Could not
+          # get DRI3 device" and GTK segfaults (exit 139) during GL init a
+          # few seconds after launch, on PRs that do not touch the cask at
+          # all (#105, #107 and #111 all failed this way). That missing
+          # device is the suspected cause, not a confirmed one. Force
+          # Mesa's software rasterizer so the launch check measures app
+          # startup, not the runner's missing GPU.
+          export LIBGL_ALWAYS_SOFTWARE=1
           code=0
           xvfb-run -a timeout 25 tavern || code=$?
           if [ "$code" -ne 124 ]; then
