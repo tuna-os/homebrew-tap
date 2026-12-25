@@ -1,8 +1,8 @@
 class CorralVm < Formula
   desc "Manage QEMU and KubeVirt VMs/CTs - CLI, TUI, and web UI in one binary"
   homepage "https://github.com/tuna-os/corral"
-  url "https://github.com/tuna-os/corral/archive/refs/tags/v0.9.0.tar.gz"
-  sha256 "8404526489daf0c53b9b906d21d2820e263fbef4253fec055c7e520a04f9257e"
+  url "https://github.com/tuna-os/corral/archive/refs/tags/v0.9.1.tar.gz"
+  sha256 "9b24a5e9c929a12fffd6ffb1d20f70fe60e80031075e440e171aff21e99c3048"
   license "Apache-2.0"
   head "https://github.com/tuna-os/corral.git", branch: "main"
 
