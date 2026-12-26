@@ -132,6 +132,20 @@ describe("tuneGate", () => {
     assert.equal(out.proposed, 0.2);
   });
 
+  it("judges a gate with exactly min_sample_runs runs", () => {
+    const out = tuneGate(gate(), { runs: 5, failures: 0 }, { minSampleRuns: 5, step: 0.05 });
+    assert.equal(out.status, "tighten");
+  });
+
+  it("never proposes below min_threshold when min_threshold exceeds step", () => {
+    const out = tuneGate(
+      gate({ alert_threshold: 0.18, min_threshold: 0.15 }),
+      { runs: 20, failures: 0 },
+      { minSampleRuns: 5, step: 0.05 },
+    );
+    assert.equal(out.proposed, 0.15);
+  });
+
   it("treats a missing observation as zero runs", () => {
     const out = tuneGate(gate(), undefined, { minSampleRuns: 5, step: 0.05 });
     assert.equal(out.status, "insufficient-data");
@@ -168,6 +182,36 @@ describe("tune", () => {
   it("rejects invalid step or non-integer window_days", () => {
     assert.throws(() => validateConfig({ ...config(), step: 1.5 }), /config\.step/);
     assert.throws(() => validateConfig({ ...config(), window_days: 7.5 }), /window_days/);
+  });
+
+  it("accepts step exactly 1 and rejects step 0", () => {
+    assert.doesNotThrow(() => validateConfig({ ...config(), step: 1 }));
+    assert.throws(() => validateConfig({ ...config(), step: 0 }), /config\.step/);
+  });
+
+  it("rejects zero window_days and min_sample_runs", () => {
+    assert.throws(() => validateConfig({ ...config(), window_days: 0 }), /window_days/);
+    assert.throws(() => validateConfig({ ...config(), min_sample_runs: 0 }), /min_sample_runs/);
+  });
+
+  it("accepts thresholds of exactly 0 and 1", () => {
+    const g = gate({ alert_threshold: 0.5, min_threshold: 0, max_threshold: 1 });
+    assert.doesNotThrow(() => validateConfig(config([g])));
+  });
+
+  it("rejects a threshold above 1", () => {
+    assert.throws(() => validateConfig(config([gate({ max_threshold: 1.5 })])), /max_threshold must be/);
+  });
+
+  it("accepts an alert_threshold equal to either bound", () => {
+    assert.doesNotThrow(() => validateConfig(config([gate({ alert_threshold: 0.05 })])));
+    assert.doesNotThrow(() => validateConfig(config([gate({ alert_threshold: 0.5 })])));
+  });
+
+  it("reports a breach when every run failed", () => {
+    const result = tune(config(), { example: { runs: 5, failures: 5 } });
+    assert.equal(result.gates[0].rate, 1);
+    assert.equal(result.gates[0].status, "breach");
   });
 
   it("rejects observations where failures exceed runs", () => {
@@ -246,6 +290,14 @@ describe("CLI", () => {
     const missingVal = spawnSync(process.execPath, [TUNER, "--config"], { encoding: "utf8" });
     assert.equal(missingVal.status, EXIT_ERROR);
     assert.match(missingVal.stderr, /missing value for --config/);
+  });
+
+  it("exits with usage when --config or --observations is absent", () => {
+    for (const flag of ["--config", "--observations"]) {
+      const proc = spawnSync(process.execPath, [TUNER, flag, REPO_CONFIG], { encoding: "utf8" });
+      assert.equal(proc.status, EXIT_ERROR);
+      assert.match(proc.stderr, /usage:/);
+    }
   });
 
   it("writes a --report file matching stdout", () => {

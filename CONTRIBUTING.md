@@ -24,6 +24,8 @@ Never post account credentials or API keys in issues or pull requests.
 - `tests/test-validate-tap.sh` is the regression suite for the validation
   script.
 - `tests/test-auto-qa-tuner.mjs` tests `scripts/auto-qa-tuner.mjs`.
+- `tests/mutation-auto-qa-tuner.mjs` checks that those tests fail for each listed
+  mutant of the tuner. Update its list when you change a mutated expression.
 - `README.md` lists packages that are available now or not yet added.
 - `ROADMAP.md` describes admission, ownership, freshness, and validation goals.
 
