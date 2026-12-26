@@ -96,7 +96,9 @@ jobs:
         run: shellcheck scripts/*.sh tests/*.sh
 
       - name: Run Auto-QA tuner tests
-        run: node --test tests/test-auto-qa-tuner.mjs
+        run: |
+          node --test tests/test-auto-qa-tuner.mjs
+          node tests/mutation-auto-qa-tuner.mjs
 
       - name: Validate formulas and casks
         run: bash scripts/validate-tap.sh
