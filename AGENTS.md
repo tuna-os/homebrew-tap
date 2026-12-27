@@ -38,7 +38,8 @@ Two details of that script are load-bearing:
 
 `ci.yml` has no path filter on `pull_request`. A `changes` job decides from the
 diff whether `Formula/**`, `Casks/**`, `scripts/**`, `tests/**`,
-`renovate.json` or the workflow changed, and the three real jobs are skipped when none did. A skipped
+`renovate.json`, `.github/auto-qa-tuning.json` or the workflow changed, and the three
+real jobs are skipped when none did. A skipped
 job satisfies a required check of the same name, so `Validate formulas and
 casks` can be a required check without blocking docs-only PRs.
 

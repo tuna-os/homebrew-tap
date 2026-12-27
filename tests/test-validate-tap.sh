@@ -493,9 +493,11 @@ selector_fixture scripts-tab true $'scripts/a\tb.sh'
 selector_fixture tests-only true tests/test-validate-tap.sh
 selector_fixture renovate true renovate.json
 selector_fixture workflow true .github/workflows/ci.yml
+selector_fixture auto-qa-config true .github/auto-qa-tuning.json
 selector_fixture docs-only false README.md
 selector_fixture docs-nonascii false 'docs-é.md'
 selector_fixture lookalike false notFormula/a.rb x/renovate.json
+selector_fixture auto-qa-config-lookalike false .github/auto-qa-tuning.json.bak docs/.github/auto-qa-tuning.json
 rm -rf "$selector_scratch"
 
 # --- Case 7: publisher branches start the PR workflow and every check -------
