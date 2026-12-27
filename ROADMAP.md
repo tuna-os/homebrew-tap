@@ -21,10 +21,12 @@ installable and stays installable, not by the number of formula files added.
 - **Pre-merge and install smoke-test contract:** `scripts/validate-tap.sh`
   enforces per-file Ruby syntax, `https://github.com/tuna-os/` download URLs,
   and pinned SHA-256 digests. In `.github/workflows/ci.yml`, `Test formulas`
-  and `Test casks` run `brew audit` plus Linux `brew install` / `brew test` for
-  `corral-vm` and Linux Xvfb launch for `tavern`. `bluefin-cli` and macOS
-  install checks remain unautomated in CI, so release updates for those paths
-  must still verify download URLs and SHA-256 digests directly.
+  and `Test casks` run `brew audit` for `corral-vm` and `tavern`, Linux
+  `brew install` / `brew test` for `corral-vm` and `bluefin-cli`, and Linux
+  Xvfb launch for `tavern`. `brew fetch --os=all --arch=all` checks every
+  platform's download and digest, macOS included. macOS install checks remain
+  not automated in CI, so release updates must still verify macOS
+  behaviour directly.
 - **Stale-package and smoke-test escalation:** When an eligible upstream
   release exceeds the 48-hour best-effort target without a merged bump or open
   PR, or when an automated install/launch smoke test fails (such as `tavern`
@@ -38,8 +40,8 @@ installable and stays installable, not by the number of formula files added.
 
 | Package | Tap has | Upstream latest | Authoritative source & publisher | Owner | Validation & current gaps |
 | --- | --- | --- | --- | --- | --- |
-| `bluefin-cli` | `Formula/bluefin-cli.rb` at v0.15.14 (admitted) | v0.15.14 (2026-12-13) | GitHub Releases; automated by GoReleaser `brews` in `tuna-os/bluefin-cli` (Renovate disabled) | `@hanthor` | `validate-tap.sh`; no CI install check yet; direct pushes bypass pre-merge CI ([#92](https://github.com/tuna-os/homebrew-tap/issues/92)) |
-| `corral-vm` | `Formula/corral-vm.rb` at v0.7.1 | v0.7.2 (2026-12-05) | GitHub Releases / tags; `release-brew.yml` in `tuna-os/corral` (PR rights pending; Renovate PR [#102](https://github.com/tuna-os/homebrew-tap/pull/102) open >48h) | `@hanthor` | `validate-tap.sh`, `brew audit`, Linux `brew install` + `brew test` (`ci.yml`); no macOS check |
+| `bluefin-cli` | `Formula/bluefin-cli.rb` at v0.15.22 (admitted) | not rechecked | GitHub Releases; automated by GoReleaser `brews` in `tuna-os/bluefin-cli` (Renovate disabled) | `@hanthor` | `validate-tap.sh`, `brew fetch` for all platforms, Linux `brew install` + `brew test` (`ci.yml`); no macOS install check; direct pushes bypass pre-merge CI ([#92](https://github.com/tuna-os/homebrew-tap/issues/92)) |
+| `corral-vm` | `Formula/corral-vm.rb` at v0.9.0 | not rechecked | GitHub Releases / tags; `release-brew.yml` in `tuna-os/corral` (PR rights pending) | `@hanthor` | `validate-tap.sh`, `brew audit`, Linux `brew install` + `brew test` (`ci.yml`); no macOS check |
 | `tavern` | `Casks/tavern.rb` at v0.1.65 (pinned) | v0.1.70 or later (bumped here 2026-12-14 in d86a1b9; not rechecked) | GitHub Releases; automated by `update-homebrew-tap.yml` in `tuna-os/Tavern` (version + checksums; pushes directly until it switches to a `tavern-cask-<version>` branch plus PR) | `@hanthor` | `validate-tap.sh`, `brew audit`, Linux Xvfb launch (`ci.yml`); v0.1.66 and later reported to segfault ([#100](https://github.com/tuna-os/homebrew-tap/issues/100), [#108](https://github.com/tuna-os/homebrew-tap/issues/108)), reverted to v0.1.65 in 4356e4a ([#132](https://github.com/tuna-os/homebrew-tap/pull/132)); no macOS check |
 
 ## Historical baseline (measured 2026-09-24)
@@ -118,10 +120,11 @@ under [#12](https://github.com/tuna-os/homebrew-tap/issues/12).
   through its `release-brew.yml` (see AGENTS.md), not GoReleaser. For v0.7.0
   it pushed the bump branch, but its `COMMITTER_TOKEN` got HTTP 403 when it
   tried to open the pull request, so a person opened
-  [#80](https://github.com/tuna-os/homebrew-tap/pull/80). v0.7.1 arrived as a
-  Renovate pull request
-  ([#91](https://github.com/tuna-os/homebrew-tap/pull/91)), and v0.7.2 is open
-  as Renovate PR [#102](https://github.com/tuna-os/homebrew-tap/pull/102).
+  [#80](https://github.com/tuna-os/homebrew-tap/pull/80). The next release
+  arrived as a Renovate pull request
+  ([#91](https://github.com/tuna-os/homebrew-tap/pull/91)), and v0.9.0 landed
+  as a bump in b9eef12
+  ([#124](https://github.com/tuna-os/homebrew-tap/pull/124)).
 
 Exit condition: every entry in the catalog has an authoritative upstream
 release source, a named owner (`@hanthor`), a working PR-gated publisher, and
@@ -137,8 +140,8 @@ no entry is behind its upstream release without a visible exception.
   assigned to `@hanthor` when lag exceeds 48 hours without an open PR or
   exception.
 - [ ] Exercise periodic install smoke tests on the operating systems advertised
-  by each entry (extending `ci.yml` to `bluefin-cli` and macOS alongside Linux);
-  syntax-only validation is not an install signal.
+  by each entry (`ci.yml` already installs `bluefin-cli` on Linux; macOS and a
+  schedule remain open); syntax-only validation is not an install signal.
 - [ ] Record the release-to-tap delay and smoke-test result in pull requests.
 
 Exit condition: the supported catalog passes scheduled install checks and no
@@ -162,7 +165,7 @@ of allowing them to become silent, stale installation paths.
 
 | Measure | Target |
 | --- | --- |
-| Eligible release to tap update or exception | 48 hours or less, best effort (2026-12-13: `bluefin-cli` current at v0.15.14; `tavern` pinned to v0.1.65 since 2026-12-19, visible exception #100; `corral-vm` at v0.7.1 with v0.7.2 PR #102 open 8 days) |
+| Eligible release to tap update or exception | 48 hours or less, best effort (versions as of the `Formula/` and `Casks/` files in this commit, upstream not rechecked: `bluefin-cli` at v0.15.22; `tavern` pinned to v0.1.65 since 2026-12-19, visible exception #100; `corral-vm` at v0.9.0) |
 | Supported entries with a named owner | 100% (`@hanthor` owns all 3 entries) |
-| Scheduled install checks passing | 100% (pre-merge Linux checks exist for `corral-vm` and `tavern`; scheduled checks, `bluefin-cli`, and macOS checks remain open) |
+| Scheduled install checks passing | 100% (pre-merge Linux checks exist for `corral-vm`, `bluefin-cli` and `tavern`; scheduled checks and macOS checks remain open) |
 | Advertised pending entries without an owner/tracker | 0 |
