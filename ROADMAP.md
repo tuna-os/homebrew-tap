@@ -165,7 +165,7 @@ of allowing them to become silent, stale installation paths.
 
 | Measure | Target |
 | --- | --- |
-| Eligible release to tap update or exception | 48 hours or less, best effort (2026-12-13: `bluefin-cli` at v0.15.22, upstream not rechecked; `tavern` pinned to v0.1.65 since 2026-12-19, visible exception #100; `corral-vm` at v0.9.0, upstream not rechecked) |
+| Eligible release to tap update or exception | 48 hours or less, best effort (versions as of the `Formula/` and `Casks/` files in this commit, upstream not rechecked: `bluefin-cli` at v0.15.22; `tavern` pinned to v0.1.65 since 2026-12-19, visible exception #100; `corral-vm` at v0.9.0) |
 | Supported entries with a named owner | 100% (`@hanthor` owns all 3 entries) |
 | Scheduled install checks passing | 100% (pre-merge Linux checks exist for `corral-vm`, `bluefin-cli` and `tavern`; scheduled checks and macOS checks remain open) |
 | Advertised pending entries without an owner/tracker | 0 |
