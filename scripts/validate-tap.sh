@@ -55,6 +55,9 @@ PUBLISHED_RE+="|archive/refs/tags/${SEGMENT_RE}\\.(tar\\.gz|zip)|releases\\.atom
 DOT_SEGMENT_RE='/\.{1,2}(/|$)|%2[Ee]'
 download_status=0
 
+# Where a sha256 statement can start: at the start of a line or after ; or {.
+SHA256_START_RE='(^|[;{])[[:space:]]*sha256'
+
 fail() {
     echo "  FAIL: $1" >&2
     download_status=1
@@ -100,6 +103,9 @@ while IFS= read -r -d '' file; do
         fail "$file:${entry%%:*}: sha256 :no_check disables download verification"
     done < <(grep -nE ':no_check' <<<"$code" || true)
 
+    # A plain sha256 "<digest>" pins the url before it. The legacy bottle
+    # spelling sha256 "<digest>" => :sonoma pins a bottle, which has no url,
+    # so it is not counted here; the scan below checks it.
     sha_count=0
     while IFS= read -r entry; do
         sha_count=$((sha_count + 1))
@@ -107,7 +113,87 @@ while IFS= read -r -d '' file; do
         if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
             fail "$file:${entry%%:*}: sha256 must be 64 lowercase hex characters: $digest"
         fi
-    done < <(grep -noE "(^|[;{])[[:space:]]*sha256[[:space:](]*[\"'][^\"']*" <<<"$code" || true)
+    done < <(sed -E "s/(sha256[[:space:](]*)[\"'][^\"']*[\"'][[:space:]]*=>/\\1=>/g" <<<"$code" |
+        grep -noE "${SHA256_START_RE}[[:space:](]*[\"'][^\"']*" || true)
+
+    # A bottle digest is a hash that brew verifies like any other download:
+    #   sha256 [cellar: ..., ]<platform>: "<digest>"
+    #   sha256 [cellar: ..., ]"<digest>" => :<platform>
+    #   sha256 [cellar: ..., ]:<platform> => "<digest>"
+    # Check every quoted digest, but leave it out of sha_count: a bottle has
+    # no url to pair it with. The awk joins one sha256 statement, which runs
+    # to a ; or } or an unmatched ), and continues past a line end while a
+    # ( is open or the line ends in a comma, colon or =>. An unquoted # starts
+    # a comment: the rest of the line is not read, and a sha256 named after
+    # it is not a statement. It prints
+    # <line the statement starts on>:<quoted string> for each quoted string
+    # that is not a digest-less part of the hash: a platform key ("p" =>,
+    # "p":) or a cellar: path.
+    while IFS= read -r entry; do
+        digest="${entry#*:}"
+        if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+            fail "$file:${entry%%:*}: sha256 must be 64 lowercase hex characters: $digest"
+        fi
+    done < <(START_RE="$SHA256_START_RE" awk '
+        function analyze(   rest, pre, q, post, seen) {
+            rest = buf; seen = ""
+            while (match(rest, /["\047][^"\047]*["\047]/)) {
+                q = substr(rest, RSTART + 1, RLENGTH - 2)
+                pre = seen substr(rest, 1, RSTART - 1)
+                post = substr(rest, RSTART + RLENGTH)
+                seen = pre substr(rest, RSTART, RLENGTH)
+                rest = post
+                if (post ~ /^:/ || post ~ /^[[:space:]]*=>[[:space:]]*["\047]/) continue
+                if (pre ~ /cellar["\047]?[[:space:]]*(:|=>)[[:space:]]*$/) continue
+                print start ":" q
+            }
+            active = 0
+        }
+        function comment(p,   i, n, c, q) {
+            n = length(p)
+            for (i = 1; i <= n; i++) {
+                c = substr(p, i, 1)
+                if (q != "") { if (c == q) q = "" }
+                else if (c == "\"" || c == "\047") q = c
+                else if (c == "#") return 1
+            }
+            return 0
+        }
+        function consume(s,   i, n, c) {
+            n = length(s)
+            for (i = 1; i <= n; i++) {
+                c = substr(s, i, 1)
+                if (inq != "") { if (c == inq) inq = "" }
+                else if (c == "#") break
+                else if (c == "\"" || c == "\047") inq = c
+                else if (c == "(") depth++
+                else if (c == ")") { if (depth == 0) return i; depth-- }
+                else if ((c == ";" || c == "}") && depth == 0) return i
+                buf = buf c
+            }
+            buf = buf " "
+            return 0
+        }
+        function run(s,   t, r) {
+            while (s != "") {
+                if (!active) {
+                    if (!match(s, START_RE)) return
+                    if (comment(substr(s, 1, RSTART - 1))) return
+                    t = substr(s, RSTART + RLENGTH)
+                    if (t != "" && t !~ /^[[:space:](]/) { s = t; continue }
+                    if (t ~ /^[[:space:](]*["\047][^"\047]*["\047]/ &&
+                        t !~ /^[[:space:](]*["\047][^"\047]*["\047][[:space:]]*=>/) { s = t; continue }
+                    active = 1; buf = ""; depth = 0; inq = ""; start = NR; s = t
+                }
+                r = consume(s)
+                if (r) { analyze(); s = substr(s, r + 1); continue }
+                if (inq == "" && (depth > 0 || buf ~ /(,|:|=>|\\)[[:space:]]*$/)) return
+                analyze(); return
+            }
+        }
+        BEGIN { START_RE = ENVIRON["START_RE"] }
+        { run($0) }
+        END { if (active) analyze() }' <<<"$code")
 
     # Every url needs a digest of its own; one sha256 anywhere in the file
     # must not cover a second url.
