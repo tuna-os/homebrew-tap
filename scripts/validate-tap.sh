@@ -55,6 +55,10 @@ PUBLISHED_RE+="|archive/refs/tags/${SEGMENT_RE}\\.(tar\\.gz|zip)|releases\\.atom
 DOT_SEGMENT_RE='/\.{1,2}(/|$)|%2[Ee]'
 download_status=0
 
+# Where a sha256 statement can start: at the start of a line, after ; or {,
+# or after the keyword that opens its block (do, do |x|, then, else, begin).
+SHA256_START_RE='(^|[;{]|(^|[^A-Za-z0-9_.:@$])(do|then|else|begin)([[:space:]]|[[:space:]]*\|[^|]*\|))[[:space:]]*sha256'
+
 fail() {
     echo "  FAIL: $1" >&2
     download_status=1
@@ -110,8 +114,8 @@ while IFS= read -r -d '' file; do
         if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
             fail "$file:${entry%%:*}: sha256 must be 64 lowercase hex characters: $digest"
         fi
-    done < <(sed -E "s/(sha256[[:space:](]*)[\"'][^\"']*[\"'][[:space:]]*=>/\\1=>/" <<<"$code" |
-        grep -noE "(^|[;{])[[:space:]]*sha256[[:space:](]*[\"'][^\"']*" || true)
+    done < <(sed -E "s/(sha256[[:space:](]*)[\"'][^\"']*[\"'][[:space:]]*=>/\\1=>/g" <<<"$code" |
+        grep -noE "${SHA256_START_RE}[[:space:](]*[\"'][^\"']*" || true)
 
     # A bottle digest is a hash that brew verifies like any other download:
     #   sha256 [cellar: ..., ]<platform>: "<digest>"
@@ -129,7 +133,7 @@ while IFS= read -r -d '' file; do
         if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
             fail "$file:${entry%%:*}: sha256 must be 64 lowercase hex characters: $digest"
         fi
-    done < <(awk '
+    done < <(START_RE="$SHA256_START_RE" awk '
         function analyze(   rest, pre, q, post, seen) {
             rest = buf; seen = ""
             while (match(rest, /["\047][^"\047]*["\047]/)) {
@@ -161,9 +165,9 @@ while IFS= read -r -d '' file; do
         function run(s,   t, r) {
             while (s != "") {
                 if (!active) {
-                    if (!match(s, /(^|[;{])[[:space:]]*sha256([[:space:](]|$)/)) return
-                    t = substr(s, RSTART)
-                    sub(/^[;{]?[[:space:]]*sha256/, "", t)
+                    if (!match(s, START_RE)) return
+                    t = substr(s, RSTART + RLENGTH)
+                    if (t != "" && t !~ /^[[:space:](]/) { s = t; continue }
                     if (t ~ /^[[:space:](]*["\047][^"\047]*["\047]/ &&
                         t !~ /^[[:space:](]*["\047][^"\047]*["\047][[:space:]]*=>/) { s = t; continue }
                     active = 1; buf = ""; depth = 0; inq = ""; start = NR; s = t
@@ -174,6 +178,7 @@ while IFS= read -r -d '' file; do
                 analyze(); return
             }
         }
+        BEGIN { START_RE = ENVIRON["START_RE"] }
         { run($0) }
         END { if (active) analyze() }' <<<"$code")
 
