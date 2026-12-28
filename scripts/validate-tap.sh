@@ -124,7 +124,9 @@ while IFS= read -r -d '' file; do
     # Check every quoted digest, but leave it out of sha_count: a bottle has
     # no url to pair it with. The awk joins one sha256 statement, which runs
     # to a ; or } or an unmatched ), and continues past a line end while a
-    # ( is open or the line ends in a comma, colon or =>. It prints
+    # ( is open or the line ends in a comma, colon or =>. An unquoted # starts
+    # a comment: the rest of the line is not read, and a sha256 named after
+    # it is not a statement. It prints
     # <line the statement starts on>:<quoted string> for each quoted string
     # that is not a digest-less part of the hash: a platform key ("p" =>,
     # "p":) or a cellar: path.
@@ -148,11 +150,22 @@ while IFS= read -r -d '' file; do
             }
             active = 0
         }
+        function comment(p,   i, n, c, q) {
+            n = length(p)
+            for (i = 1; i <= n; i++) {
+                c = substr(p, i, 1)
+                if (q != "") { if (c == q) q = "" }
+                else if (c == "\"" || c == "\047") q = c
+                else if (c == "#") return 1
+            }
+            return 0
+        }
         function consume(s,   i, n, c) {
             n = length(s)
             for (i = 1; i <= n; i++) {
                 c = substr(s, i, 1)
                 if (inq != "") { if (c == inq) inq = "" }
+                else if (c == "#") break
                 else if (c == "\"" || c == "\047") inq = c
                 else if (c == "(") depth++
                 else if (c == ")") { if (depth == 0) return i; depth-- }
@@ -166,6 +179,7 @@ while IFS= read -r -d '' file; do
             while (s != "") {
                 if (!active) {
                     if (!match(s, START_RE)) return
+                    if (comment(substr(s, 1, RSTART - 1))) return
                     t = substr(s, RSTART + RLENGTH)
                     if (t != "" && t !~ /^[[:space:](]/) { s = t; continue }
                     if (t ~ /^[[:space:](]*["\047][^"\047]*["\047]/ &&

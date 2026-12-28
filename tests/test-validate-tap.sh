@@ -611,6 +611,43 @@ run_fixture "  $GOOD_URL
     sha256 \"$HEX_B\"
   end"
 assert_exit "digests after do on one line with 64-hex digests: exits 0" 0 "$code"
+
+# A trailing comment ends the statement, whatever quote characters it holds:
+# its words are not digests, and a sha256 named in it is not a statement.
+run_fixture "  $GOOD_URL
+  $GOOD_SHA
+  desc \"x\" # it's: do sha256 sonoma: \"zzz\"
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
+    sha256 cellar: :any, sonoma: \"$HEX_A\" # it's what isn't wrong
+    sha256 cellar: :any, ventura: \"$HEX_B\" # see \"foo\"
+    sha256 \"$HEX_A\" => :monterey # it's \"quoted\"
+    sha256 cellar: :any, # it's continued
+           big_sur: \"$HEX_B\" # see \"bar\"
+    sha256 cellar: \"/opt/#{HOMEBREW_PREFIX}\", catalina: \"$HEX_A\" # it's
+  end
+  bottle do sha256 sonoma: \"$HEX_A\" end # it's \"fine\"
+  bottle do sha256 sonoma: \"$HEX_B\"; end # it's \"fine\""
+assert_exit "bottle digests with quoted trailing comments: exits 0" 0 "$code"
+
+# A comment hides nothing: the bad digest before it is still reported, and
+# only the digest is named, not the comment's words.
+expect_reject "bad bottle digest before a quoted comment" ":6: $BAD_DIGEST_MSG: zzz" "  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
+    sha256 cellar: :any, sonoma: \"zzz\" # it's \"quoted\"
+  end"
+expect_reject "bad bottle digest in a do one-liner before a quoted comment" ":4: $BAD_DIGEST_MSG: zzz" "  $GOOD_URL
+  $GOOD_SHA
+  bottle do sha256 sonoma: \"zzz\" end # it's \"quoted\""
+# A # inside a string is not a comment.
+expect_reject "bad bottle digest after a # inside a string" ":6: $BAD_DIGEST_MSG: zzz" "  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
+    sha256 cellar: \"/opt/#{HOMEBREW_PREFIX}\", sonoma: \"zzz\" # it's
+  end"
 teardown_fake_bin
 
 # --- Case 6: the CI selector handles all changed paths ---------------------
