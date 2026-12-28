@@ -55,9 +55,8 @@ PUBLISHED_RE+="|archive/refs/tags/${SEGMENT_RE}\\.(tar\\.gz|zip)|releases\\.atom
 DOT_SEGMENT_RE='/\.{1,2}(/|$)|%2[Ee]'
 download_status=0
 
-# Where a sha256 statement can start: at the start of a line, after ; or {,
-# or after the keyword that opens its block (do, do |x|, then, else, begin).
-SHA256_START_RE='(^|[;{]|(^|[^A-Za-z0-9_.:@$])(do|then|else|begin)([[:space:]]|[[:space:]]*\|[^|]*\|))[[:space:]]*sha256'
+# Where a sha256 statement can start: at the start of a line or after ; or {.
+SHA256_START_RE='(^|[;{])[[:space:]]*sha256'
 
 fail() {
     echo "  FAIL: $1" >&2
