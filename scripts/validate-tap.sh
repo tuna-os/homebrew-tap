@@ -109,6 +109,29 @@ while IFS= read -r -d '' file; do
         fi
     done < <(grep -noE "(^|[;{])[[:space:]]*sha256[[:space:](]*[\"'][^\"']*" <<<"$code" || true)
 
+    # A bottle digest is a hash, sha256 [cellar: ..., ]<platform>: "<digest>",
+    # which brew verifies like any other download. Check every quoted digest
+    # but leave it out of sha_count: a bottle has no url to pair it with. A
+    # quoted cellar: path is not a digest. A trailing comma continues the hash
+    # on the next line, and the finding keeps the line the sha256 starts on.
+    while IFS= read -r entry; do
+        line_number="${entry%%:*}"
+        entry="${entry#*:}"
+        while IFS= read -r pair; do
+            digest="${pair#*[\"\']}"
+            digest="${digest%[\"\']}"
+            if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+                fail "$file:$line_number: sha256 must be 64 lowercase hex characters: $digest"
+            fi
+        done < <(grep -oE "[A-Za-z_][A-Za-z0-9_]*:[[:space:]]*[\"'][^\"']*[\"']" <<<"sha256${entry#*sha256}" |
+            grep -vE '^cellar:' || true)
+    done < <(awk '
+        pending { buf = buf " " $0; if ($0 !~ /,[[:space:]]*$/) { print start ":" buf; pending = 0 }; next }
+        /(^|[;{])[[:space:]]*sha256[[:space:](]*[A-Za-z_][A-Za-z0-9_]*:/ {
+            if ($0 ~ /,[[:space:]]*$/) { pending = 1; start = NR; buf = $0 } else print NR ":" $0
+        }
+        END { if (pending) print start ":" buf }' <<<"$code")
+
     # Every url needs a digest of its own; one sha256 anywhere in the file
     # must not cover a second url.
     # A livecheck block's url names a page to poll, not a download.

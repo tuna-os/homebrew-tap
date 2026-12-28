@@ -423,6 +423,46 @@ expect_reject "single-quoted url without its own digest" ": 2 url(s) but 1 pinne
 expect_reject "malformed digest in a block" ":4: sha256 must be 64 lowercase hex characters: abc" "  $GOOD_URL
   $GOOD_SHA
   resource(\"r\") { $GOOD_URL; sha256('abc') }"
+# A bottle is a download that brew verifies against its digest, so its
+# hash-style sha256 lines are format-checked like any other.
+BAD_BOTTLE_DIGEST='sha256 cellar: :any, arm64_sonoma: "zzz"'
+expect_reject "bottle digest, cellar and platform" ":6: sha256 must be 64 lowercase hex characters: zzz" "  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
+    $BAD_BOTTLE_DIGEST
+  end"
+expect_reject "bottle digest, platform only" ":6: sha256 must be 64 lowercase hex characters: A" "  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
+    sha256 sonoma: \"A\"
+  end"
+expect_reject "bottle digest after a quoted cellar" ":6: sha256 must be 64 lowercase hex characters: abc" "  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
+    sha256 cellar: \"/opt/homebrew\", arm64_sonoma: \"abc\"
+  end"
+expect_reject "bottle digest in parentheses" ":6: sha256 must be 64 lowercase hex characters: abc" "  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
+    sha256(cellar: :any, arm64_sonoma: 'abc')
+  end"
+expect_reject "bottle digest continued on the next line" ":6: sha256 must be 64 lowercase hex characters: abc" "  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
+    sha256 cellar: :any,
+           arm64_sonoma: \"abc\"
+  end"
+expect_reject "bottle :no_check" ":6: sha256 :no_check disables download verification" "  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
+    sha256 :no_check
+  end"
 
 # GitHub serves unmerged pull request commits under the org prefix too.
 expect_reject "commit archive" ":2: $UNPUBLISHED" "  url \"https://github.com/tuna-os/foo/archive/0123456789abcdef0123456789abcdef01234567.tar.gz\"
@@ -446,6 +486,19 @@ run_fixture '  # Docs: https://docs.brew.sh/Formula-Cookbook, never sha256 :no_c
   end
   resource("r") { url('"'https://github.com/tuna-os/foo/releases/download/v#{version}/r.bin'"'); '"$GOOD_SHA"' }'
 assert_exit "comment, homepage, git head, feed, bottle, block resource: exits 0" 0 "$code"
+
+HEX_A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+HEX_B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+run_fixture "  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
+    sha256 cellar: :any, arm64_sonoma: \"$HEX_A\"
+    sha256 cellar: :any_skip_relocation, sonoma: \"$HEX_B\"
+    sha256 cellar: \"/opt/homebrew\", ventura: \"$HEX_A\"
+    sha256 x86_64_linux: \"$HEX_B\"
+  end"
+assert_exit "bottle block with 64-hex digests: exits 0" 0 "$code"
 teardown_fake_bin
 
 # --- Case 6: the CI selector handles all changed paths ---------------------
