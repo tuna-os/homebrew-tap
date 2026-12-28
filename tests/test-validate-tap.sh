@@ -464,6 +464,54 @@ expect_reject "bottle :no_check" ":6: sha256 :no_check disables download verific
     sha256 :no_check
   end"
 
+# The same digest in the other hash spellings: a hash-rocket digest, a
+# hash-rocket platform, a quoted platform, and a call split across lines.
+BOTTLE_OPEN="  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\""
+BAD_DIGEST_MSG="sha256 must be 64 lowercase hex characters"
+expect_reject "bottle rocket digest after cellar" ":6: $BAD_DIGEST_MSG: zzz" "$BOTTLE_OPEN
+    sha256 cellar: :any, \"zzz\" => :sonoma
+  end"
+expect_reject "bottle rocket digest, no cellar" ":6: $BAD_DIGEST_MSG: zzz" "$BOTTLE_OPEN
+    sha256 \"zzz\" => :sonoma
+  end"
+expect_reject "bottle rocket platform symbol" ":6: $BAD_DIGEST_MSG: zzz" "$BOTTLE_OPEN
+    sha256 cellar: :any, :arm64_sonoma => \"zzz\"
+  end"
+expect_reject "bottle rocket platform string" ":6: $BAD_DIGEST_MSG: zzz" "$BOTTLE_OPEN
+    sha256 cellar: :any, \"arm64_sonoma\" => \"zzz\"
+  end"
+expect_reject "bottle quoted platform key" ":6: $BAD_DIGEST_MSG: zzz" "$BOTTLE_OPEN
+    sha256 cellar: :any, \"arm64_sonoma\": \"zzz\"
+  end"
+expect_reject "bottle digest on the line after the key" ":6: $BAD_DIGEST_MSG: zzz" "$BOTTLE_OPEN
+    sha256 cellar: :any, arm64_sonoma:
+      \"zzz\"
+  end"
+expect_reject "bottle digest on the line after a rocket" ":6: $BAD_DIGEST_MSG: zzz" "$BOTTLE_OPEN
+    sha256 cellar: :any, :arm64_sonoma =>
+      \"zzz\"
+  end"
+expect_reject "bottle sha256( opening a multi-line call" ":6: $BAD_DIGEST_MSG: zzz" "$BOTTLE_OPEN
+    sha256(
+      cellar: :any,
+      arm64_sonoma: \"zzz\"
+    )
+  end"
+expect_reject "bottle second digest of a multi-line call" ":6: $BAD_DIGEST_MSG: A" "$BOTTLE_OPEN
+    sha256 cellar: :any,
+           arm64_sonoma: \"$(printf 'a%.0s' {1..64})\",
+           sonoma: \"A\"
+  end"
+expect_reject "bottle digest after another statement" ":6: $BAD_DIGEST_MSG: zzz" "$BOTTLE_OPEN
+    cellar :any; sha256 sonoma: \"zzz\"
+  end"
+expect_reject "second bottle sha256 on one line" ":4: $BAD_DIGEST_MSG: zzz" "  $GOOD_URL
+  $GOOD_SHA
+  bottle do { sha256 sonoma: \"$(printf 'a%.0s' {1..64})\"; sha256 ventura: \"zzz\" } end"
+
 # GitHub serves unmerged pull request commits under the org prefix too.
 expect_reject "commit archive" ":2: $UNPUBLISHED" "  url \"https://github.com/tuna-os/foo/archive/0123456789abcdef0123456789abcdef01234567.tar.gz\"
   $GOOD_SHA"
@@ -499,6 +547,30 @@ run_fixture "  $GOOD_URL
     sha256 x86_64_linux: \"$HEX_B\"
   end"
 assert_exit "bottle block with 64-hex digests: exits 0" 0 "$code"
+
+# The other spellings of a valid bottle, a multi-line call, and a statement
+# that ends before the next line, which must not be read as part of it.
+run_fixture "  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
+    sha256 cellar: :any, \"$HEX_A\" => :sonoma
+    sha256 \"$HEX_B\" => :ventura
+    sha256 cellar: :any, :arm64_sonoma => \"$HEX_A\"
+    sha256 cellar: :any, \"arm64_ventura\" => \"$HEX_B\"
+    sha256 cellar: \"/opt/homebrew\", \"arm64_monterey\": \"$HEX_A\"
+    sha256 cellar: :any,
+           arm64_big_sur: \"$HEX_B\"
+    sha256 cellar: :any, catalina:
+      \"$HEX_A\"
+    sha256(
+      cellar: :any,
+      big_sur: \"$HEX_B\"
+    )
+    sha256 x86_64_linux: \"$HEX_A\"
+  end
+  desc \"not a digest\""
+assert_exit "bottle block in every hash spelling with 64-hex digests: exits 0" 0 "$code"
 teardown_fake_bin
 
 # --- Case 6: the CI selector handles all changed paths ---------------------
