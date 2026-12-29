@@ -527,6 +527,9 @@ while IFS= read -r -d '' file; do
                         mark_local(tok); tok_state(0, 0, 0, 0); continue
                     }
                     if (after_dot) {
+                        if (tok == "url" || tok == "sha256" || tok == "livecheck") {
+                            handle_ident(tok); continue
+                        }
                         tok_state(0, 0, 0, (tok ~ /^[A-Z]/) ? 0 : 1); continue
                     }
                     ahead = substr(line, pos)

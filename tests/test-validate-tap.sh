@@ -426,6 +426,38 @@ expect_reject "duplicate sha256 hides digest-less resource url" ":5: 1 url(s) bu
   resource \"r\" do
     url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
   end"
+expect_reject "digest-less self.url inside resource block" ":4: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  resource \"r\" do
+    self.url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+  end"
+expect_reject "duplicate sha256 hides digest-less self.url resource" ":5: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  resource \"r\" do
+    self.url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+  end"
+expect_reject "duplicate sha256 hides digest-less stable.url resource" ":5: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  resource \"r\" do
+    stable.url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+  end"
+expect_reject "duplicate sha256 hides digest-less safe-nav self&.url resource" ":5: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  resource \"r\" do
+    self&.url(\"https://github.com/tuna-os/foo/releases/download/v1/r.bin\")
+  end"
+expect_reject "duplicate sha256 hides digest-less chained receiver url" ":5: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  resource \"r\" do
+    (self).url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+  end"
+expect_reject "duplicate self.sha256 on a single url" ":1: 1 url(s) but 2 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  self.$GOOD_SHA"
 expect_reject "duplicate sha256 on a single url" ":1: 1 url(s) but 2 pinned sha256" "  $GOOD_URL
   $GOOD_SHA
   $GOOD_SHA"
@@ -457,6 +489,9 @@ expect_reject "duplicate sha256 hides digest-less braced resource" ":5: 1 url(s)
 expect_reject "malformed digest in a block" ":4: sha256 must be 64 lowercase hex characters: abc" "  $GOOD_URL
   $GOOD_SHA
   resource(\"r\") { $GOOD_URL; sha256('abc') }"
+expect_reject "malformed self.sha256 digest in a block" ":4: sha256 must be 64 lowercase hex characters: abc" "  $GOOD_URL
+  $GOOD_SHA
+  resource(\"r\") { self.url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"; self.sha256('abc') }"
 expect_reject "append without space before << hides digest-less resource" ":8: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
   $GOOD_SHA
   def install
@@ -669,6 +704,27 @@ run_fixture "  $GOOD_URL
     url \"https://github.com/tuna-os/foo/releases.atom\"
   end"
 assert_exit "resource, patch, sha256-first if/elsif, and livecheck each paired: exits 0" 0 "$code"
+
+run_fixture "  self.$GOOD_URL
+  self.$GOOD_SHA
+  resource \"r\" do
+    stable.url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+    stable.$GOOD_SHA
+  end
+  patch do
+    self&.url(\"https://github.com/tuna-os/foo/releases/download/v1/fix.patch\")
+    self&.sha256(\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\")
+  end
+  self.livecheck do
+    self.url \"https://github.com/tuna-os/foo/releases.atom\"
+  end
+  def self.url
+    \"ignored\"
+  end
+  def install
+    puts stable.url
+  end"
+assert_exit "receiver url, sha256, livecheck, getter, and def self.url: exits 0" 0 "$code"
 
 # shellcheck disable=SC2016
 run_fixture '  '"$GOOD_URL"'
