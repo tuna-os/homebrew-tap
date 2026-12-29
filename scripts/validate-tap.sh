@@ -63,6 +63,20 @@ fail() {
     download_status=1
 }
 
+# Pairing each url with its own sha256 block by block takes a Ruby parser.
+# Without one (a brew-only machine) only the file-wide totals are compared.
+# No dirname here: this line also runs with an empty PATH.
+script_dir="${BASH_SOURCE[0]%/*}"
+[ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir="."
+PAIR_CHECKER="$script_dir/pair-downloads.rb"
+PAIR_DONE="pair-downloads: done"
+pair_with_ruby=0
+if command -v ruby >/dev/null 2>&1 && ruby -e 'require "ripper"' >/dev/null 2>&1; then
+    pair_with_ruby=1
+else
+    echo "WARNING: no ruby with ripper; comparing url and sha256 totals per file, not per block." >&2
+fi
+
 while IFS= read -r -d '' file; do
     file_status="$download_status"
 
@@ -195,16 +209,35 @@ while IFS= read -r -d '' file; do
         { run($0) }
         END { if (active) analyze() }' <<<"$code")
 
-    # Every url needs a digest of its own; one sha256 anywhere in the file
-    # must not cover a second url.
-    # A livecheck block's url names a page to poll, not a download.
-    url_count="$(awk '
+    # Every url needs a digest of its own; one sha256 anywhere in the file, or
+    # a second one beside another url, must not cover it.
+    if [ "$pair_with_ruby" -eq 1 ]; then
+        pair_status=0
+        pair_out="$(ruby "$PAIR_CHECKER" "$file" 2>&1)" || pair_status=$?
+        pair_done=0
+        pair_failed=0
+        while IFS= read -r line; do
+            if [ "$line" = "$PAIR_DONE" ]; then
+                pair_done=1
+            elif [ -n "$line" ]; then
+                fail "$line"
+                pair_failed=1
+            fi
+        done <<<"$pair_out"
+        # A crash, or a failure that says nothing, must not read as a pass.
+        if [ "$pair_done" -ne 1 ] || { [ "$pair_status" -ne 0 ] && [ "$pair_failed" -eq 0 ]; }; then
+            fail "$file: url/sha256 pairing check did not complete"
+        fi
+    else
+        # A livecheck block's url names a page to poll, not a download.
+        url_count="$(awk '
         /^[[:space:]]*livecheck[[:space:]]+do/ { skip = 1; next }
         skip && /^[[:space:]]*end[[:space:]]*$/ { skip = 0; next }
         !skip { n += gsub(/(^|[^A-Za-z0-9_])url[[:space:](]*["\047][A-Za-z]+:\/\//, "") }
         END { print n + 0 }' <<<"$code")"
-    if [ "$sha_count" -eq 0 ] || [ "$url_count" -ne "$sha_count" ]; then
-        fail "$file: $url_count url(s) but $sha_count pinned sha256 digest(s) — every download must be digest-pinned"
+        if [ "$sha_count" -eq 0 ] || [ "$url_count" -ne "$sha_count" ]; then
+            fail "$file: $url_count url(s) but $sha_count pinned sha256 digest(s) — every download must be digest-pinned"
+        fi
     fi
 
     # A launcher that extends LD_LIBRARY_PATH with a bare "$LD_LIBRARY_PATH"

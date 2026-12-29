@@ -10,6 +10,14 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT="$REPO_ROOT/scripts/validate-tap.sh"
 BASH_BIN="$(command -v bash)"
 
+# The pairing checker needs a real ruby with Ripper. Find it before any stub is
+# on PATH; the stubs hand it every call other than -c.
+REAL_RUBY="$(command -v ruby || true)"
+if [ -n "$REAL_RUBY" ] && ! "$REAL_RUBY" -e 'require "ripper"' >/dev/null 2>&1; then
+    REAL_RUBY=""
+fi
+export REAL_RUBY
+
 pass=0
 fail=0
 
@@ -48,7 +56,10 @@ teardown_fake_bin() {
 setup_fake_bin
 cat >"$fake_bin_dir/ruby" <<'EOF'
 #!/usr/bin/env bash
-[ "$1" = "-c" ] || exit 1
+if [ "$1" != "-c" ]; then
+    [ -n "$REAL_RUBY" ] || exit 1
+    exec "$REAL_RUBY" "$@"
+fi
 echo "Syntax OK"
 exit 0
 EOF
@@ -81,7 +92,10 @@ teardown_fake_bin
 setup_fake_bin
 cat >"$fake_bin_dir/ruby" <<'EOF'
 #!/usr/bin/env bash
-[ "$1" = "-c" ] || exit 1
+if [ "$1" != "-c" ]; then
+    [ -n "$REAL_RUBY" ] || exit 1
+    exec "$REAL_RUBY" "$@"
+fi
 file="$2"
 if grep -q BROKEN "$file"; then
     echo "syntax error" >&2
@@ -109,7 +123,10 @@ teardown_fake_bin
 setup_fake_bin
 cat >"$fake_bin_dir/ruby" <<'EOF2'
 #!/usr/bin/env bash
-[ "$1" = "-c" ] || exit 1
+if [ "$1" != "-c" ]; then
+    [ -n "$REAL_RUBY" ] || exit 1
+    exec "$REAL_RUBY" "$@"
+fi
 echo "Syntax OK"
 exit 0
 EOF2
@@ -158,7 +175,10 @@ teardown_fake_bin
 setup_fake_bin
 cat >"$fake_bin_dir/ruby" <<'EOF'
 #!/usr/bin/env bash
-[ "$1" = "-c" ] || exit 1
+if [ "$1" != "-c" ]; then
+    [ -n "$REAL_RUBY" ] || exit 1
+    exec "$REAL_RUBY" "$@"
+fi
 echo "Syntax OK"
 exit 0
 EOF
@@ -235,7 +255,10 @@ teardown_fake_bin
 setup_fake_bin
 cat >"$fake_bin_dir/ruby" <<'EOF'
 #!/usr/bin/env bash
-[ "$1" = "-c" ] || exit 1
+if [ "$1" != "-c" ]; then
+    [ -n "$REAL_RUBY" ] || exit 1
+    exec "$REAL_RUBY" "$@"
+fi
 echo "Syntax OK"
 exit 0
 EOF
@@ -315,7 +338,10 @@ fi
 setup_fake_bin
 cat >"$fake_bin_dir/ruby" <<'EOF2'
 #!/usr/bin/env bash
-[ "$1" = "-c" ] || exit 1
+if [ "$1" != "-c" ]; then
+    [ -n "$REAL_RUBY" ] || exit 1
+    exec "$REAL_RUBY" "$@"
+fi
 echo "Syntax OK"
 exit 0
 EOF2
@@ -417,7 +443,12 @@ expect_reject "git url" ":2: git download cannot be digest-pinned" "  url \"http
   $GOOD_SHA"
 expect_reject "git url after a git head" ":2: git download cannot be digest-pinned" "  head \"https://github.com/tuna-os/x.git\"; url \"https://github.com/tuna-os/x.git\"
   $GOOD_SHA"
-expect_reject "single-quoted url without its own digest" ": 2 url(s) but 1 pinned sha256" "  $GOOD_URL
+if [ -n "$REAL_RUBY" ]; then
+    unpaired=":4: 1 url(s) but 0 pinned sha256"
+else
+    unpaired=": 2 url(s) but 1 pinned sha256"
+fi
+expect_reject "single-quoted url without its own digest" "$unpaired" "  $GOOD_URL
   $GOOD_SHA
   resource(\"r\") { url 'https://github.com/tuna-os/foo/releases/download/v1/r.bin' }"
 expect_reject "malformed digest in a block" ":4: sha256 must be 64 lowercase hex characters: abc" "  $GOOD_URL
@@ -662,6 +693,223 @@ expect_reject "bad bottle digest after a # inside a string" ":6: $BAD_DIGEST_MSG
     root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
     sha256 cellar: \"/opt/#{HOMEBREW_PREFIX}\", sonoma: \"zzz\" # it's
   end"
+# --- Case 6: url and sha256 are paired per block ----------------------------
+# Only the Ripper checker can do this; without ruby the script compares the
+# file-wide totals.
+RES_URL='url "https://github.com/tuna-os/foo/releases/download/v1/r.bin"'
+
+if [ -z "$REAL_RUBY" ]; then
+    echo "  skip: per-block pairing cases (no real ruby with ripper on PATH)"
+else
+    expect_reject "duplicate sha256 hides digest-less resource url" ":6: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  resource \"r\" do
+    $RES_URL
+  end"
+    assert_contains "duplicate sha256 hides digest-less resource url: names the duplicate" "FAIL: Formula/foo.rb:2: 1 url(s) but 2 pinned sha256" "$out"
+
+    run_fixture "  $GOOD_URL
+  $GOOD_SHA
+  resource \"r\" do
+    $RES_URL
+    $GOOD_SHA
+  end"
+    assert_exit "one digest per url: exits 0" 0 "$code"
+
+    expect_reject "duplicate sha256 on a single url" ":2: 1 url(s) but 2 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA"
+    expect_reject "two urls and two digests in one block" ":2: 2 url(s) and 2 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  $RES_URL"
+    expect_reject "if/else hides a digest-less branch" ":7: 1 url(s) but 0 pinned sha256" "  if Hardware::CPU.intel?
+    $GOOD_URL
+    $GOOD_SHA
+    $GOOD_SHA
+  else
+    $RES_URL
+  end"
+    expect_reject "patch url without a digest" ":6: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  patch do
+    $RES_URL
+  end"
+    expect_reject "braced resource without a digest" ":5: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  resource(\"r\") { $RES_URL }"
+    expect_reject "receiver url without a digest" ":6: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  resource \"r\" do
+    self.$RES_URL
+  end"
+    expect_reject "parenthesised receiver url without a digest" ":6: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  resource \"r\" do
+    self&.url(\"https://github.com/tuna-os/foo/releases/download/v1/r.bin\")
+  end"
+    expect_reject "concatenated url without a digest" ":5: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  resource \"r\" do
+    url(\"https://github.com/tuna-os/foo/releases/download/v1/r\" + \".bin\")
+  end"
+
+    run_fixture "  self.$GOOD_URL
+  self.$GOOD_SHA
+  resource \"r\" do
+    stable.$RES_URL
+    stable.sha256(\"$HEX_A\")
+  end"
+    assert_exit "receiver url and sha256 calls: exits 0" 0 "$code"
+
+    run_fixture "  on_macos do
+    if Hardware::CPU.intel?
+      $GOOD_SHA
+      $GOOD_URL
+    elsif Hardware::CPU.arm?
+      $GOOD_SHA
+      $RES_URL
+    end
+  end
+  on_linux do
+    $GOOD_SHA
+    $GOOD_URL
+  end"
+    assert_exit "sha256-first ordering in nested blocks: exits 0" 0 "$code"
+
+    run_fixture "  $GOOD_URL
+  $GOOD_SHA
+  livecheck do
+    url \"https://github.com/tuna-os/foo/releases.atom\"
+  end
+  resource(\"r\") do
+    $RES_URL
+    $GOOD_SHA
+    livecheck { url \"https://github.com/tuna-os/foo/releases.atom\" }
+  end"
+    assert_exit "livecheck do and brace blocks are not downloads: exits 0" 0 "$code"
+
+    run_fixture "  $GOOD_URL
+  $GOOD_SHA
+  patch :DATA
+end
+__END__
++It's here"
+    assert_exit "patch :DATA with an apostrophe after __END__: exits 0" 0 "$code"
+
+    run_fixture "=begin
+don't
+=end
+  $GOOD_URL
+  $GOOD_SHA
+  def ratio = [4, 2].inject(:/)"
+    assert_exit "=begin/=end comment, operator symbol and endless def: exits 0" 0 "$code"
+
+    run_fixture "  begin
+    $GOOD_URL
+    $GOOD_SHA
+  rescue StandardError
+    $RES_URL
+    $GOOD_SHA
+  end"
+    assert_exit "begin and rescue branches: exits 0" 0 "$code"
+
+    run_fixture "  case Hardware::CPU.arch
+  in :arm64
+    $GOOD_URL
+    $GOOD_SHA
+  in :x86_64
+    $RES_URL
+    $GOOD_SHA
+  end"
+    assert_exit "case/in branches: exits 0" 0 "$code"
+
+    # A digest the shell's format check cannot see (receiver, %q, heredoc)
+    # must not pin a url: the checker checks every digest it counts.
+    NOT_LITERAL="sha256 must be a plain literal of 64 lowercase hex characters"
+    for bad in 'self.sha256 "abc"' 'self.sha256("abc")' 'stable.sha256 ""' \
+        'self.sha256 "TODO"' 'sha256 %q(abc)' $'sha256 <<~X\n  abc\n  X' \
+        "self.sha256 \"$HEX_A\" \"$HEX_B\"" "self.sha256 \"$HEX_A\".reverse" \
+        'self.sha256 "#{checksum}"'; do
+        expect_reject "unchecked digest ($bad)" ":3: $NOT_LITERAL" "  $GOOD_URL
+  $bad"
+    done
+    expect_reject "unchecked digest in a one-line resource" ":5: $NOT_LITERAL" "  $GOOD_URL
+  $GOOD_SHA
+  resource \"r\" do $RES_URL
+    self.sha256 \"\" end"
+
+    run_fixture "  $GOOD_URL
+  sha256 %q($HEX_A)
+  resource \"r\" do
+    $RES_URL
+    sha256 ('$HEX_B')
+  end"
+    assert_exit "%q and parenthesised 64-hex digests: exits 0" 0 "$code"
+
+    # A digest that only sometimes applies does not pin a url.
+    CONDITIONAL="sha256 is conditional"
+    PAREN_SHA="sha256(\"$HEX_A\")"
+    for bad in "$GOOD_SHA if OS.mac?" "$GOOD_SHA unless OS.mac?" \
+        "$GOOD_SHA while false" "$GOOD_SHA until true" \
+        "OS.mac? && $PAREN_SHA" "OS.mac? and $GOOD_SHA" \
+        "OS.mac? || $PAREN_SHA" "OS.mac? or $GOOD_SHA" \
+        "OS.mac? ? $PAREN_SHA : nil" "OS.mac? ? nil : $PAREN_SHA" \
+        "@pinned ||= $GOOD_SHA" "@pinned &&= $GOOD_SHA" \
+        "odie(\"x\") rescue $GOOD_SHA" "($GOOD_SHA) if OS.mac?" \
+        "defined?($GOOD_SHA)"; do
+        expect_reject "conditional digest ($bad)" ":3: $CONDITIONAL" "  $GOOD_URL
+  $bad"
+    done
+    expect_reject "resource digest under if false" ":6: $CONDITIONAL" "  $GOOD_URL
+  $GOOD_SHA
+  resource \"r\" do
+    $RES_URL
+    $GOOD_SHA if false
+  end"
+    expect_reject "digest in an elsif condition" ":4: $CONDITIONAL" "  $GOOD_URL
+  if OS.mac?
+  elsif $GOOD_SHA
+  end"
+    expect_reject "digest in a when value" ":4: $CONDITIONAL" "  $GOOD_URL
+  case 1
+  when $PAREN_SHA
+  end"
+    expect_reject "digest in an END block" ":2: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  END { $GOOD_SHA }"
+
+    # A condition around a whole block is fine: url and sha256 share it.
+    run_fixture "  $GOOD_URL
+  $GOOD_SHA
+  resource \"r\" do
+    $RES_URL
+    $GOOD_SHA
+  end if OS.mac?
+  OS.linux? && resource(\"s\") do
+    $RES_URL
+    $GOOD_SHA
+  end"
+    assert_exit "conditional block holding url and sha256: exits 0" 0 "$code"
+
+    expect_reject "syntax error" ": Ruby syntax error" "  $GOOD_URL
+  $GOOD_SHA
+  def ("
+fi
+
+# A checker that dies or prints nothing must not read as a pass.
+cat >"$fake_bin_dir/ruby" <<'EOF2'
+#!/usr/bin/env bash
+exit 0
+EOF2
+run_fixture "  $GOOD_URL
+  $GOOD_SHA"
+assert_exit "checker without completion marker: exits 1" 1 "$code"
+assert_contains "checker without completion marker: message" "FAIL: Formula/foo.rb: url/sha256 pairing check did not complete" "$out"
 teardown_fake_bin
 
 # --- Case 6: the CI selector handles all changed paths ---------------------
