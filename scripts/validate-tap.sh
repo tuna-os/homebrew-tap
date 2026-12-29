@@ -210,10 +210,14 @@ while IFS= read -r -d '' file; do
                         ;;
                 esac
                 ;;
+            UNTERM)
+                fail "$file:$line: $rest"
+                ;;
         esac
     done < <(awk '
-        function tok_state(e, k, d) {
+        function tok_state(e, k, d, cmd) {
             expect_expr = e; last_tok_cont = k; after_dot = d; had_space = 0
+            after_cmd = cmd; in_class_header = 0
         }
         function switch_branch(kind) {
             check_block(sp)
@@ -223,6 +227,11 @@ while IFS= read -r -d '' file; do
             sp++
             blk_kind[sp] = kind; blk_line[sp] = ln; blk_url[sp] = 0; blk_sha[sp] = 0
             blk_live[sp] = (live || blk_live[sp - 1]) ? 1 : 0
+            if (kind == "class" || kind == "module" || kind == "def") {
+                var_sp++; var_scope[var_sp] = next_scope_id++; blk_new_scope[sp] = 1
+            } else {
+                blk_new_scope[sp] = 0
+            }
         }
         function check_block(idx) {
             if (blk_url[idx] > 1) {
@@ -232,6 +241,21 @@ while IFS= read -r -d '' file; do
                 printf "PAIR:%d:%d:%d:mismatch\n", blk_line[idx], blk_url[idx], blk_sha[idx]
                 pair_failed = 1
             }
+        }
+        function is_keyword(tok) {
+            return (tok == "class" || tok == "module" || tok == "def" || tok == "begin" ||
+                tok == "if" || tok == "unless" || tok == "case" || tok == "while" ||
+                tok == "until" || tok == "for" || tok == "do" || tok == "elsif" ||
+                tok == "when" || tok == "else" || tok == "end" || tok == "then" ||
+                tok == "rescue" || tok == "ensure" || tok == "and" || tok == "or" ||
+                tok == "not" || tok == "in" || tok == "return" || tok == "yield" ||
+                tok == "break" || tok == "next" || tok == "redo" || tok == "retry" ||
+                tok == "super" || tok == "self" || tok == "nil" || tok == "true" ||
+                tok == "false" || tok == "__FILE__" || tok == "__LINE__" || tok == "__ENCODING__")
+        }
+        function mark_local(name) {
+            if (name !~ /^[a-z_]/ || name ~ /[?!]$/ || is_keyword(name)) return
+            locals[var_scope[var_sp], name] = 1
         }
         function finalize_sha256() {
             blk_sha[sp]++; total_shas++
@@ -248,7 +272,7 @@ while IFS= read -r -d '' file; do
                 pending_call = "sha256_after_str"
                 cand_sha_val = str_buf; cand_sha_line = pending_call_line
             }
-            tok_state(0, 0, 0)
+            tok_state(0, 0, 0, 0)
         }
         function enter_interp() {
             interp_sp++
@@ -260,7 +284,7 @@ while IFS= read -r -d '' file; do
             saved_plive[interp_sp] = pending_live
             brace_is_interp[brace_sp] = 1; brace_sp++
             str_mode = ""; pending_call = ""; pending_paren = 0; pending_live = 0
-            tok_state(1, 1, 0)
+            tok_state(1, 1, 0, 0)
         }
         function exit_interp() {
             str_mode = saved_mode[interp_sp]; pct_open = saved_popen[interp_sp]
@@ -311,44 +335,59 @@ while IFS= read -r -d '' file; do
             }
             str_buf = str_buf c; return pos + 1
         }
-        function handle_ident(tok) {
-            if (tok == "class" || tok == "module" || tok == "begin") {
-                push_block(tok, NR, 0); tok_state(1, 1, 0)
+        function handle_ident(tok,   is_cmd) {
+            if (tok == "class" || tok == "module") {
+                push_block(tok, NR, 0); tok_state(1, 1, 0, 0)
+                if (tok == "class") in_class_header = 1
+            } else if (tok == "begin") {
+                push_block(tok, NR, 0); tok_state(1, 1, 0, 0)
             } else if (tok == "def") {
-                push_block("def", NR, 0); tok_state(1, 1, 1)
+                push_block("def", NR, 0); tok_state(1, 1, 1, 0); in_def_header = 1
             } else if (tok == "if" || tok == "unless" || tok == "case") {
                 if (expect_expr) push_block(tok, NR, 0)
-                tok_state(1, 1, 0)
+                tok_state(1, 1, 0, 0)
             } else if (tok == "while" || tok == "until" || tok == "for") {
                 if (expect_expr || tok == "for") { push_block(tok, NR, 0); skip_next_do = 1 }
-                tok_state(1, 1, 0)
+                tok_state(1, 1, 0, 0)
             } else if (tok == "do") {
                 if (skip_next_do) skip_next_do = 0
-                else push_block("do", NR, pending_live)
-                pending_live = 0; tok_state(1, 1, 0)
+                else { push_block("do", NR, pending_live); expect_block_params = 1 }
+                pending_live = 0; tok_state(1, 1, 0, 0)
             } else if (tok == "elsif") {
                 if (sp > 0 && (blk_kind[sp] == "if" || blk_kind[sp] == "elsif" || blk_kind[sp] == "unless")) switch_branch("elsif")
-                tok_state(1, 1, 0)
+                tok_state(1, 1, 0, 0)
             } else if (tok == "when") {
                 if (sp > 0 && (blk_kind[sp] == "case" || blk_kind[sp] == "when")) switch_branch("when")
-                tok_state(1, 1, 0)
+                tok_state(1, 1, 0, 0)
             } else if (tok == "else") {
                 if (sp > 0 && (blk_kind[sp] == "if" || blk_kind[sp] == "elsif" || blk_kind[sp] == "unless" || blk_kind[sp] == "case" || blk_kind[sp] == "when" || blk_kind[sp] == "begin")) switch_branch("else")
-                tok_state(1, 1, 0)
+                tok_state(1, 1, 0, 0)
             } else if (tok == "end") {
-                if (sp > 0 && blk_kind[sp] != "brace") { check_block(sp); sp-- }
-                tok_state(0, 0, 0)
-            } else if (tok == "then" || tok == "rescue" || tok == "ensure" || tok == "and" || tok == "or" || tok == "not") {
-                tok_state(1, 1, 0)
+                if (sp > 0 && blk_kind[sp] != "brace") {
+                    check_block(sp)
+                    if (blk_new_scope[sp] && var_sp > 0) var_sp--
+                    if (blk_kind[sp] == "def") { in_def_header = 0; in_def_parens = 0; in_def_default = 0 }
+                    sp--
+                }
+                in_block_params = 0; expect_block_params = 0
+                tok_state(0, 0, 0, 0)
+            } else if (tok == "then" || tok == "rescue" || tok == "ensure" || tok == "and" || tok == "or" || tok == "not" || tok == "in") {
+                tok_state(1, 1, 0, 0)
+            } else if (tok == "return" || tok == "yield" || tok == "break" || tok == "next" || tok == "super") {
+                tok_state(0, 0, 0, 1)
+            } else if (tok == "self" || tok == "nil" || tok == "true" || tok == "false" || tok == "redo" || tok == "retry" ||
+                       tok == "__FILE__" || tok == "__LINE__" || tok == "__ENCODING__") {
+                tok_state(0, 0, 0, 0)
             } else if (tok == "livecheck") {
-                pending_live = 1; tok_state(0, 0, 0)
+                pending_live = 1; tok_state(0, 0, 0, 1)
             } else if (tok == "url" || tok == "sha256") {
-                pending_call = tok; pending_paren = 0; pending_call_line = NR; tok_state(0, 0, 0)
+                pending_call = tok; pending_paren = 0; pending_call_line = NR; tok_state(0, 0, 0, 1)
             } else {
-                tok_state(0, 0, 0)
+                is_cmd = (tok ~ /^[A-Z]/ || (var_scope[var_sp], tok) in locals) ? 0 : 1
+                tok_state(0, 0, 0, is_cmd)
             }
         }
-        function scan_line(line,   n, pos, c, rest, hd_raw, hd_q, hd_i, tok) {
+        function scan_line(line,   n, pos, c, rest, hd_raw, hd_q, hd_i, tok, ahead) {
             n = length(line); pos = 1; had_space = 1; backslash_cont = 0
             while (pos <= n) {
                 if (str_mode != "") { pos = scan_str(line, pos, n); continue }
@@ -360,13 +399,20 @@ while IFS= read -r -d '' file; do
                     if (substr(line, pos + 1) ~ /^[ \t]*$/) { backslash_cont = 1; break }
                     pos++; had_space = 0; continue
                 }
+                if (expect_block_params) {
+                    expect_block_params = 0
+                    if (c == "|") { in_block_params = 1; pos++; tok_state(1, 1, 0, 0); continue }
+                }
+                if (in_block_params && c == "|") {
+                    in_block_params = 0; pos++; tok_state(1, 1, 0, 0); continue
+                }
                 if (pending_call == "sha256_after_str") {
                     if (substr(line, pos, 2) == "=>" || (c == ":" && substr(line, pos, 2) != "::")) pending_call = ""
                     else finalize_sha256()
                 }
                 if (pending_call == "url" || pending_call == "sha256") {
                     if (c == "(" && pending_paren == 0) {
-                        pending_paren = 1; paren_depth++; pos++; tok_state(1, 1, 0); continue
+                        pending_paren = 1; paren_depth++; pos++; tok_state(1, 1, 0, 0); continue
                     }
                     if (c != "\"" && c != "\047") pending_call = ""
                 }
@@ -375,42 +421,45 @@ while IFS= read -r -d '' file; do
                     str_mode = c; str_buf = ""; str_start_line = NR; pos++; had_space = 0; continue
                 }
                 if (substr(line, pos, 2) == "<<") {
-                    if (match(substr(line, pos + 2), /^[-~]?([A-Za-z_][A-Za-z0-9_]*|"[^"]*"|\047[^\047]*\047|`[^`]*`)/)) {
+                    if (substr(line, pos, 3) != "<<=" &&
+                        !in_class_header &&
+                        (expect_expr || (after_cmd && had_space)) &&
+                        match(substr(line, pos + 2), /^[-~]?([A-Za-z_][A-Za-z0-9_]*|"[^"]*"|\047[^\047]*\047|`[^`]*`)/)) {
                         hd_raw = substr(line, pos + 2, RLENGTH)
                         hd_i = (substr(hd_raw, 1, 1) == "-" || substr(hd_raw, 1, 1) == "~") ? 1 : 0
                         if (hd_i) hd_raw = substr(hd_raw, 2)
                         hd_q = substr(hd_raw, 1, 1)
                         if (hd_q == "\"" || hd_q == "\047" || hd_q == "`") hd_raw = substr(hd_raw, 2, length(hd_raw) - 2)
-                        hd_count++; hd_delim[hd_count] = hd_raw; hd_indent[hd_count] = hd_i
-                        pos += 2 + RLENGTH; tok_state(0, 0, 0); continue
+                        hd_count++; hd_delim[hd_count] = hd_raw; hd_indent[hd_count] = hd_i; hd_start_line[hd_count] = NR
+                        pos += 2 + RLENGTH; tok_state(0, 0, 0, 0); continue
                     }
-                    pos += (substr(line, pos, 3) == "<<=") ? 3 : 2; tok_state(1, 1, 0); continue
+                    pos += (substr(line, pos, 3) == "<<=") ? 3 : 2; tok_state(1, 1, 0, 0); continue
                 }
                 if (c == "%") {
-                    if (substr(line, pos, 2) == "%=") { pos += 2; tok_state(1, 1, 0); continue }
-                    if ((expect_expr || had_space) && match(substr(line, pos + 1), /^[qQwWrxiIs][^A-Za-z0-9_ \t]/)) {
+                    if (substr(line, pos, 2) == "%=") { pos += 2; tok_state(1, 1, 0, 0); continue }
+                    if ((expect_expr || (after_cmd && had_space)) && match(substr(line, pos + 1), /^[qQwWrxiIs][^A-Za-z0-9_ \t]/)) {
                         start_pct(substr(line, pos + 1, 1), substr(line, pos + 2, 1)); pos += 3; continue
                     }
-                    if (expect_expr && substr(line, pos + 1, 1) ~ /^[^A-Za-z0-9_ \t]/) {
+                    if ((expect_expr || (after_cmd && had_space)) && substr(line, pos + 1, 1) ~ /^[^A-Za-z0-9_ \t]/) {
                         start_pct("Q", substr(line, pos + 1, 1)); pos += 2; continue
                     }
-                    pos++; tok_state(1, 1, 0); continue
+                    pos++; tok_state(1, 1, 0, 0); continue
                 }
                 if (c == "/") {
-                    if (substr(line, pos, 2) == "/=") { pos += 2; tok_state(1, 1, 0); continue }
-                    if (expect_expr || (had_space && substr(line, pos + 1, 1) ~ /^[^ \t=]/)) {
+                    if (substr(line, pos, 2) == "/=") { pos += 2; tok_state(1, 1, 0, 0); continue }
+                    if (expect_expr || (after_cmd && had_space && substr(line, pos + 1, 1) ~ /^[^ \t=]/)) {
                         str_mode = "/"; str_buf = ""; str_start_line = NR; pos++; had_space = 0; continue
                     }
-                    pos++; tok_state(1, 1, 0); continue
+                    pos++; tok_state(1, 1, 0, 0); continue
                 }
-                if (c == "?" && expect_expr && substr(line, pos + 1, 1) ~ /^[^ \t]$/) {
+                if (c == "?" && (expect_expr || (after_cmd && had_space)) && substr(line, pos + 1, 1) ~ /^[^ \t]$/) {
                     pos += (substr(line, pos + 1, 1) == "\\" && pos + 2 <= n) ? 3 : 2
-                    tok_state(0, 0, 0); continue
+                    tok_state(0, 0, 0, 0); continue
                 }
                 if (c == "{") {
                     brace_is_interp[brace_sp] = 0; brace_sp++
                     push_block("brace", NR, pending_live); pending_live = 0
-                    pos++; tok_state(1, 1, 0); continue
+                    pos++; tok_state(1, 1, 0, 0); expect_block_params = 1; continue
                 }
                 if (c == "}") {
                     if (brace_sp > 0) {
@@ -418,37 +467,90 @@ while IFS= read -r -d '' file; do
                         if (brace_is_interp[brace_sp]) { exit_interp(); pos++; had_space = 0; continue }
                         if (sp > 0 && blk_kind[sp] == "brace") { check_block(sp); sp-- }
                     }
-                    pos++; tok_state(0, 0, 0); continue
+                    in_block_params = 0; expect_block_params = 0
+                    pos++; tok_state(0, 0, 0, 0); continue
                 }
-                if (c == "(" || c == "[") { paren_depth++; pos++; tok_state(1, 1, 0); continue }
-                if (c == ")" || c == "]") { if (paren_depth > 0) paren_depth--; pos++; tok_state(0, 0, 0); continue }
-                if (c == ";") { skip_next_do = 0; pos++; tok_state(1, 0, 0); continue }
-                if (c == ",") { pos++; tok_state(1, 1, 0); continue }
-                if (match(rest, /^\.\.\.?/)) { pos += RLENGTH; tok_state(1, 1, 0); continue }
-                if (substr(line, pos, 2) == "::") { pos += 2; tok_state(1, 1, 1); continue }
-                if (c == ".") { pos++; tok_state(1, 1, 1); continue }
+                if (c == "(" || c == "[") {
+                    paren_depth++
+                    if (c == "(" && in_def_header == 2) {
+                        in_def_header = 0; in_def_parens = 1; def_paren_depth = paren_depth; in_def_default = 0
+                    }
+                    pos++; tok_state(1, 1, 0, 0); continue
+                }
+                if (c == ")" || c == "]") {
+                    if (paren_depth > 0) paren_depth--
+                    if (c == ")" && in_def_parens && paren_depth < def_paren_depth) {
+                        in_def_parens = 0; in_def_default = 0
+                    }
+                    pos++; tok_state(0, 0, 0, 0); continue
+                }
+                if (c == ";") {
+                    skip_next_do = 0; in_block_params = 0; in_def_header = 0; in_def_default = 0
+                    pos++; tok_state(1, 0, 0, 0); continue
+                }
+                if (c == ",") {
+                    if (in_def_parens && paren_depth == def_paren_depth) in_def_default = 0
+                    else if (in_def_header == 2 && paren_depth == 0) in_def_default = 0
+                    pos++; tok_state(1, 1, 0, 0); continue
+                }
+                if (match(rest, /^\.\.\.?/)) { pos += RLENGTH; tok_state(1, 1, 0, 0); continue }
+                if (substr(line, pos, 2) == "::") { pos += 2; tok_state(1, 1, 1, 0); continue }
+                if (c == ".") { pos++; tok_state(1, 1, 1, 0); continue }
                 if (c == ":") {
-                    if (match(rest, /^:[A-Za-z_][A-Za-z0-9_]*[?!]?/)) { pos += RLENGTH; tok_state(0, 0, 0) }
-                    else { pos++; tok_state(1, 1, 0) }
+                    if (match(rest, /^:[A-Za-z_][A-Za-z0-9_]*[?!]?/)) { pos += RLENGTH; tok_state(0, 0, 0, 0) }
+                    else { pos++; tok_state(1, 1, 0, 0) }
                     continue
                 }
                 if (match(rest, /^(\$([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[^ \t])|@@?[A-Za-z_][A-Za-z0-9_]*)/) ||
-                    match(rest, /^[0-9][0-9A-Za-z_.]*/)) {
-                    pos += RLENGTH; tok_state(0, 0, 0); continue
+                    match(rest, /^(0[xXbBoOdD][0-9A-Fa-f_]+|[0-9][0-9_]*(\.[0-9][0-9_]*)?([eE][+-]?[0-9_]+)?)/)) {
+                    pos += RLENGTH; tok_state(0, 0, 0, 0); continue
                 }
                 if (match(rest, /^[A-Za-z_][A-Za-z0-9_]*[?!]?/)) {
                     tok = substr(rest, 1, RLENGTH); pos += RLENGTH
                     if (substr(line, pos, 1) == ":" && substr(line, pos, 2) != "::") {
-                        pos++; tok_state(1, 1, 0); continue
+                        if ((in_def_parens && paren_depth == def_paren_depth && !in_def_default) ||
+                            (in_def_header == 2 && paren_depth == 0 && !in_def_default)) {
+                            mark_local(tok)
+                        }
+                        pos++; tok_state(1, 1, 0, 0); continue
                     }
-                    if (after_dot) { tok_state(0, 0, 0); continue }
+                    if (in_def_header == 1) {
+                        if (substr(line, pos, 1) == "=" && substr(line, pos, 2) != "==" && substr(line, pos, 2) != "=>" && substr(line, pos, 2) != "=~") {
+                            pos++
+                        }
+                        if (substr(line, pos, 1) != "." && substr(line, pos, 2) != "&.") {
+                            in_def_header = 2; in_def_default = 0
+                        }
+                        tok_state(0, 0, 0, 0); continue
+                    }
+                    if (in_block_params) {
+                        mark_local(tok); tok_state(0, 0, 0, 0); continue
+                    }
+                    if (in_def_parens && paren_depth == def_paren_depth && !in_def_default) {
+                        mark_local(tok); tok_state(0, 0, 0, 0); continue
+                    }
+                    if (in_def_header == 2 && paren_depth == 0 && !in_def_default) {
+                        mark_local(tok); tok_state(0, 0, 0, 0); continue
+                    }
+                    if (after_dot) {
+                        tok_state(0, 0, 0, (tok ~ /^[A-Z]/) ? 0 : 1); continue
+                    }
+                    ahead = substr(line, pos)
+                    if (ahead ~ /^[ \t]*(\+=|-=|\*=|\/=|%=|\*\*=|&=|\|=|\^=|<<=|>>=|&&=|\|\|=|=([^=>~]|$))/ ||
+                        ahead ~ /^[ \t]*,[A-Za-z0-9_ \t,*]*=([^=>~]|$)/) {
+                        mark_local(tok)
+                    }
                     handle_ident(tok); continue
                 }
-                if (substr(line, pos, 2) == "&.") { pos += 2; tok_state(1, 1, 1); continue }
+                if (substr(line, pos, 2) == "&.") { pos += 2; tok_state(1, 1, 1, 0); continue }
                 if (match(rest, /^(===|==|=~|=>|!=|!~|<=>|<=|>=|&&|\|\||\*\*=|\*\*|[+\-*&=|^]=|>>=|>>)/)) {
-                    pos += RLENGTH; tok_state(1, 1, 0); continue
+                    pos += RLENGTH; tok_state(1, 1, 0, 0); continue
                 }
-                pos++; tok_state(1, 1, 0)
+                if (c == "=") {
+                    if (in_def_parens && paren_depth == def_paren_depth) in_def_default = 1
+                    else if (in_def_header == 2 && paren_depth == 0) in_def_default = 1
+                }
+                pos++; tok_state(1, 1, 0, 0)
             }
         }
         BEGIN {
@@ -467,19 +569,31 @@ while IFS= read -r -d '' file; do
             skip_next_do = 0
             after_dot = 0
             last_tok_cont = 0
+            after_cmd = 0
+            in_class_header = 0
+            expect_block_params = 0
+            in_block_params = 0
+            in_def_header = 0
+            in_def_parens = 0
+            def_paren_depth = 0
+            in_def_default = 0
+            var_sp = 0
+            next_scope_id = 1
+            var_scope[0] = 0
             blk_kind[0] = "top"
             blk_line[0] = 1
             blk_url[0] = 0
             blk_sha[0] = 0
             blk_live[0] = 0
+            blk_new_scope[0] = 0
             expect_expr = 1
         }
         {
             if (in_hd) {
-                hd_line = $0
-                sub(/\r$/, "", hd_line)
-                if (hd_indent[hd_cur]) sub(/^[ \t]+/, "", hd_line)
-                if (hd_line == hd_delim[hd_cur]) {
+                hd_ln = $0
+                sub(/\r$/, "", hd_ln)
+                if (hd_indent[hd_cur]) sub(/^[ \t]+/, "", hd_ln)
+                if (hd_ln == hd_delim[hd_cur]) {
                     hd_cur++
                     if (hd_cur > hd_count) {
                         in_hd = 0
@@ -491,13 +605,17 @@ while IFS= read -r -d '' file; do
             }
             scan_line($0)
             if (str_mode == "") {
-                if (pending_call == "sha256_after_str") {
+                if (pending_call == "sha256_after_str" && paren_depth == 0 && !backslash_cont) {
                     finalize_sha256()
                 }
                 if (!last_tok_cont && !backslash_cont) {
                     expect_expr = 1
                     skip_next_do = 0
                     after_dot = 0
+                    after_cmd = 0
+                    in_class_header = 0
+                    in_def_header = 0
+                    in_def_default = 0
                     pending_live = 0
                 }
                 if (paren_depth == 0 && !backslash_cont) {
@@ -515,6 +633,16 @@ while IFS= read -r -d '' file; do
         END {
             if (pending_call == "sha256_after_str") {
                 finalize_sha256()
+            }
+            if (in_hd) {
+                printf "UNTERM:%d:unterminated heredoc (%s)\n", hd_start_line[hd_cur], hd_delim[hd_cur]
+                pair_failed = 1
+            } else if (str_mode != "") {
+                printf "UNTERM:%d:unterminated string or literal (%s)\n", str_start_line, str_mode
+                pair_failed = 1
+            } else if (interp_sp > 0) {
+                printf "UNTERM:%d:unterminated string interpolation\n", saved_sline[interp_sp]
+                pair_failed = 1
             }
             while (sp > 0) {
                 check_block(sp)

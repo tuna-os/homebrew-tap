@@ -457,6 +457,83 @@ expect_reject "duplicate sha256 hides digest-less braced resource" ":5: 1 url(s)
 expect_reject "malformed digest in a block" ":4: sha256 must be 64 lowercase hex characters: abc" "  $GOOD_URL
   $GOOD_SHA
   resource(\"r\") { $GOOD_URL; sha256('abc') }"
+expect_reject "append without space before << hides digest-less resource" ":8: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  def install
+    args = []
+    args<<\"--x\"
+  end
+  resource \"r\" do
+    url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+  end"
+expect_reject "append with space before << on local var hides digest-less resource" ":8: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  def install
+    args = []
+    args <<\"--x\"
+  end
+  resource \"r\" do
+    url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+  end"
+expect_reject "append identifier without space before << hides digest-less resource" ":8: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  def install
+    args = []
+    args<<foo
+  end
+  resource \"r\" do
+    url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+  end"
+expect_reject "append without space before << (method call) hides digest-less resource" ":7: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  def install
+    args<<\"--x\"
+  end
+  resource \"r\" do
+    url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+  end"
+expect_reject "division without space after / on local var hides digest-less resource" ":8: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  def install
+    a = 10
+    x = a /2
+  end
+  resource \"r\" do
+    url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+  end"
+expect_reject "division without space after / on number hides digest-less resource" ":7: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  def install
+    x = 10 /2
+  end
+  resource \"r\" do
+    url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+  end"
+expect_reject "modulo without space after % on local var hides digest-less resource" ":8: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  def install
+    a = 10
+    x = a %i+2
+  end
+  resource \"r\" do
+    url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+  end"
+expect_reject "unterminated heredoc fails closed" ":5: unterminated heredoc (EOS)" "  $GOOD_URL
+  $GOOD_SHA
+  def install
+    puts <<~EOS
+      never closed
+  end"
+expect_reject "unterminated string fails closed" ":5: unterminated string or literal" "  $GOOD_URL
+  $GOOD_SHA
+  def install
+    x = \"never closed
+  end"
+expect_reject "unterminated interpolation fails closed" ":5: unterminated string interpolation" "  $GOOD_URL
+  $GOOD_SHA
+  def install
+    x = \"hello #{1 + 2
+  end"
 # A bottle is a download that brew verifies against its digest, so its
 # hash-style sha256 lines are format-checked like any other.
 BAD_BOTTLE_DIGEST='sha256 cellar: :any, arm64_sonoma: "zzz"'
@@ -610,6 +687,31 @@ run_fixture '  '"$GOOD_URL"'
     end
   EOS'
 assert_exit "braced livecheck, postfix if/unless, %r{#}, division, and heredoc keywords: exits 0" 0 "$code"
+
+# shellcheck disable=SC2016
+run_fixture '  '"$GOOD_URL"'
+  '"$GOOD_SHA"'
+  class << self
+    def helper(args)
+      args <<"--x"
+    end
+  end
+  class <<self
+  end
+  def install
+    args = []
+    args<<"--x"
+    args <<"--x"
+    args<<foo
+    n = 10
+    q = n /2
+    r = n %i+2
+    return <<~EOS
+      url "https://github.com/tuna-os/foo/releases/download/v1/ignored.tgz"
+    EOS
+  end
+  puts %(hello #{name})'
+assert_exit "shift/append, compact division/modulo, singleton class, return heredoc, and cmd %(): exits 0" 0 "$code"
 
 HEX_A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 HEX_B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
