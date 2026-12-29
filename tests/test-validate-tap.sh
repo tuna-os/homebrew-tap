@@ -829,6 +829,73 @@ don't
   end"
     assert_exit "case/in branches: exits 0" 0 "$code"
 
+    # A digest the shell's format check cannot see (receiver, %q, heredoc)
+    # must not pin a url: the checker checks every digest it counts.
+    NOT_LITERAL="sha256 must be a plain literal of 64 lowercase hex characters"
+    for bad in 'self.sha256 "abc"' 'self.sha256("abc")' 'stable.sha256 ""' \
+        'self.sha256 "TODO"' 'sha256 %q(abc)' $'sha256 <<~X\n  abc\n  X' \
+        "self.sha256 \"$HEX_A\" \"$HEX_B\"" "self.sha256 \"$HEX_A\".reverse" \
+        'self.sha256 "#{checksum}"'; do
+        expect_reject "unchecked digest ($bad)" ":3: $NOT_LITERAL" "  $GOOD_URL
+  $bad"
+    done
+    expect_reject "unchecked digest in a one-line resource" ":5: $NOT_LITERAL" "  $GOOD_URL
+  $GOOD_SHA
+  resource \"r\" do $RES_URL
+    self.sha256 \"\" end"
+
+    run_fixture "  $GOOD_URL
+  sha256 %q($HEX_A)
+  resource \"r\" do
+    $RES_URL
+    sha256 ('$HEX_B')
+  end"
+    assert_exit "%q and parenthesised 64-hex digests: exits 0" 0 "$code"
+
+    # A digest that only sometimes applies does not pin a url.
+    CONDITIONAL="sha256 is conditional"
+    PAREN_SHA="sha256(\"$HEX_A\")"
+    for bad in "$GOOD_SHA if OS.mac?" "$GOOD_SHA unless OS.mac?" \
+        "$GOOD_SHA while false" "$GOOD_SHA until true" \
+        "OS.mac? && $PAREN_SHA" "OS.mac? and $GOOD_SHA" \
+        "OS.mac? || $PAREN_SHA" "OS.mac? or $GOOD_SHA" \
+        "OS.mac? ? $PAREN_SHA : nil" "OS.mac? ? nil : $PAREN_SHA" \
+        "@pinned ||= $GOOD_SHA" "@pinned &&= $GOOD_SHA" \
+        "odie(\"x\") rescue $GOOD_SHA" "($GOOD_SHA) if OS.mac?" \
+        "defined?($GOOD_SHA)"; do
+        expect_reject "conditional digest ($bad)" ":3: $CONDITIONAL" "  $GOOD_URL
+  $bad"
+    done
+    expect_reject "resource digest under if false" ":6: $CONDITIONAL" "  $GOOD_URL
+  $GOOD_SHA
+  resource \"r\" do
+    $RES_URL
+    $GOOD_SHA if false
+  end"
+    expect_reject "digest in an elsif condition" ":4: $CONDITIONAL" "  $GOOD_URL
+  if OS.mac?
+  elsif $GOOD_SHA
+  end"
+    expect_reject "digest in a when value" ":4: $CONDITIONAL" "  $GOOD_URL
+  case 1
+  when $PAREN_SHA
+  end"
+    expect_reject "digest in an END block" ":2: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  END { $GOOD_SHA }"
+
+    # A condition around a whole block is fine: url and sha256 share it.
+    run_fixture "  $GOOD_URL
+  $GOOD_SHA
+  resource \"r\" do
+    $RES_URL
+    $GOOD_SHA
+  end if OS.mac?
+  OS.linux? && resource(\"s\") do
+    $RES_URL
+    $GOOD_SHA
+  end"
+    assert_exit "conditional block holding url and sha256: exits 0" 0 "$code"
+
     expect_reject "syntax error" ": Ruby syntax error" "  $GOOD_URL
   $GOOD_SHA
   def ("

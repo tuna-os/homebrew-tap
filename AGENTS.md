@@ -13,7 +13,9 @@ URL literal outside comments and `homepage` to be a release asset or tag
 archive under `https://github.com/tuna-os/` (or a `releases.atom` feed, or the
 repository itself on `head`), and requires a pinned 64-hex `sha256` per `url`
 (no `:no_check`). Pairing them block by block (`scripts/pair-downloads.rb`) needs
-ruby; without it only the per-file totals are compared. It never downloads anything, so a 404 URL
+ruby; without it only the per-file totals are compared. With ruby, every string
+`sha256` must also be a plain, unconditional literal (no `sha256 "…" if …`; use
+an `if` block). It never downloads anything, so a 404 URL
 inside the org or a wrong-but-well-formed `sha256` still passes it.
 
 Since [#81](https://github.com/tuna-os/homebrew-tap/pull/81), `ci.yml` also

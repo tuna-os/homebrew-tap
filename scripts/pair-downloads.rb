@@ -5,6 +5,8 @@
 # Checks that every url in a formula or cask has its own sha256. Each statement
 # body (the top level, a class, a def, a block, each branch of an if, case or
 # begin) must hold as many url calls as sha256 calls, and at most one of each.
+# A sha256 string must be a plain 64-hex literal, however the call is spelled,
+# and must not be conditional within its block.
 # Prints one line per failure, then a completion marker that validate-tap.sh
 # requires.
 
@@ -16,8 +18,21 @@ class DownloadPairs
     program: 1, class: 3, module: 2, sclass: 2, def: 3, defs: 5,
     do_block: 2, brace_block: 2, lambda: 2, bodystmt: 1, rescue: 3, ensure: 1,
     if: 2, unless: 2, elsif: 2, else: 1, when: 2, in: 2,
-    while: 2, until: 2, for: 3
+    while: 2, until: 2, for: 3, BEGIN: 1, END: 1
   }.freeze
+
+  # Node type => indexes of the children that may never be evaluated, without
+  # opening a scope of their own: modifiers, a ternary, the right side of a
+  # boolean or ||=, and the test of a later branch.
+  CONDITIONAL = {
+    if_mod: [2], unless_mod: [2], while_mod: [2], until_mod: [2], rescue_mod: [2],
+    ifop: [2, 3], binary: [3], opassign: [3], defined: [1],
+    elsif: [1], when: [1], rescue: [1]
+  }.freeze
+  # A binary node is conditional only for these operators.
+  SHORT_CIRCUIT = [:"&&", :"||", :and, :or].freeze
+
+  DIGEST = /\A[0-9a-f]{64}\z/.freeze
 
   attr_reader :failures
 
@@ -32,7 +47,7 @@ class DownloadPairs
     tree = Ripper.sexp(File.read(@path, encoding: "UTF-8"))
     return @failures << "#{@path}: Ruby syntax error, cannot pair url and sha256" if tree.nil?
 
-    walk(tree, nil)
+    walk(tree, nil, false)
     return unless @pinned.zero? && @failures.empty?
 
     @failures << "#{@path}: #{@urls} url(s) but 0 pinned sha256 digest(s) — every download must be digest-pinned"
@@ -40,12 +55,13 @@ class DownloadPairs
 
   private
 
-  def walk(node, scope)
+  # conditional: node may not run even when its scope's body does.
+  def walk(node, scope, conditional)
     return unless node.is_a?(Array)
     # A livecheck block's url names a page to poll, not a download.
     return if node[0] == :method_add_block && call_name(node[1]) == "livecheck"
 
-    record(node, scope)
+    record(node, scope, conditional)
     body = BODIES[node[0]]
     node.each_with_index do |child, index|
       # The else of begin/rescue is a bare statement list in the fourth slot.
@@ -53,14 +69,22 @@ class DownloadPairs
       if index == body || bare_else
         new_scope(child)
       else
-        walk(child, scope)
+        walk(child, scope, conditional || conditional_child?(node, index))
       end
     end
   end
 
+  def conditional_child?(node, index)
+    return false unless CONDITIONAL.fetch(node[0], []).include?(index)
+
+    node[0] != :binary || SHORT_CIRCUIT.include?(node[2])
+  end
+
+  # A new body starts unconditional: a condition around the whole block covers
+  # its url and its sha256 alike.
   def new_scope(body)
     scope = { "url" => [], "sha256" => [] }
-    walk(body, scope)
+    walk(body, scope, false)
     urls = scope["url"].length
     digests = scope["sha256"].length
     @urls += urls
@@ -73,7 +97,8 @@ class DownloadPairs
   end
 
   # Records the line of a url or sha256 call whose first argument is a string.
-  def record(node, scope)
+  # A sha256 that is not a digest, or is conditional, fails and pins nothing.
+  def record(node, scope, conditional)
     ident, args =
       case node[0]
       when :command then [node[1], node[2]]
@@ -82,7 +107,38 @@ class DownloadPairs
       end
     return unless ident.is_a?(Array) && scope.key?(ident[1])
 
-    scope[ident[1]] << ident[2][0] if string?(first_argument(args))
+    argument = first_argument(args)
+    return unless string?(argument)
+
+    line = ident[2][0]
+    return if ident[1] == "sha256" && !pin?(argument, line, conditional)
+
+    scope[ident[1]] << line
+  end
+
+  def pin?(argument, line, conditional)
+    text = literal(argument)
+    if !text&.match?(DIGEST)
+      got = text.nil? ? "another string expression" : text.inspect
+      @failures << "#{@path}:#{line}: sha256 must be a plain literal of 64 lowercase hex characters, got #{got}"
+    elsif conditional
+      @failures << "#{@path}:#{line}: sha256 is conditional, so its url may be left unpinned; use an if block"
+    else
+      return true
+    end
+    false
+  end
+
+  # The text of a string literal with nothing interpolated, concatenated or
+  # called on it, in any quoting; otherwise nil.
+  def literal(node)
+    node = node[1][0] while node[0] == :paren && node[1].is_a?(Array) && node[1].length == 1 && node[1][0].is_a?(Array)
+    return unless node[0] == :string_literal && node[1][0] == :string_content
+
+    parts = node[1].drop(1)
+    return "" if parts.empty?
+
+    parts[0][1] if parts.length == 1 && parts[0][0] == :@tstring_content
   end
 
   def call_ident(node)
