@@ -35,10 +35,12 @@ release in the upstream repository linked from the package definition.
 
 ## Local prerequisites
 
-The repository's validation script needs:
+The repository's validation script and tests need:
 
 - Bash
 - Ruby, including the `ruby` executable on `PATH`
+- Node.js, in a version that has `node --test`, for the tuner tests
+- ShellCheck, to lint the shell scripts (CI uses v0.11.0)
 
 Homebrew is also needed for install or package-specific tests, but it is not
 required by the syntax validation script.
@@ -57,6 +59,20 @@ required by the syntax validation script.
 
    ```sh
    bash tests/test-validate-tap.sh
+   ```
+
+   If you change a `.sh` file, also run ShellCheck:
+
+   ```sh
+   shellcheck scripts/*.sh tests/*.sh
+   ```
+
+   If you change `scripts/auto-qa-tuner.mjs` or its tests, also run the tuner
+   tests and the mutation run:
+
+   ```sh
+   node --test tests/test-auto-qa-tuner.mjs
+   node tests/mutation-auto-qa-tuner.mjs
    ```
 
 4. In the pull request, name the upstream release or issue that motivates
@@ -83,8 +99,10 @@ such a file says `DO NOT EDIT`. Renovate must not change such a formula, so
 `"enabled": false`. If you add a generated formula, add this entry in the
 same pull request.
 
-CI (`.github/workflows/ci.yml`) runs the regression suite and the validation
-script. It also runs `brew audit`, installs `corral-vm` and `bluefin-cli` with
+CI (`.github/workflows/ci.yml`) has a `Validate formulas and casks` job
+(`validate-tap`). It checks that `ruby` is available, runs the regression suite,
+installs ShellCheck and lints the shell scripts, runs the tuner tests and the
+mutation run, and then runs the validation script. CI also runs `brew audit`, installs `corral-vm` and `bluefin-cli` with
 their `brew test` blocks, and installs the `tavern` cask on Linux. The
 `brew fetch --os=all --arch=all` step downloads the package for each platform
 and compares it with the pinned `sha256` digest. A wrong digest for macOS fails
