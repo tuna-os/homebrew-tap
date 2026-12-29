@@ -417,9 +417,43 @@ expect_reject "git url" ":2: git download cannot be digest-pinned" "  url \"http
   $GOOD_SHA"
 expect_reject "git url after a git head" ":2: git download cannot be digest-pinned" "  head \"https://github.com/tuna-os/x.git\"; url \"https://github.com/tuna-os/x.git\"
   $GOOD_SHA"
-expect_reject "single-quoted url without its own digest" ": 2 url(s) but 1 pinned sha256" "  $GOOD_URL
+expect_reject "single-quoted url without its own digest" ":4: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
   $GOOD_SHA
   resource(\"r\") { url 'https://github.com/tuna-os/foo/releases/download/v1/r.bin' }"
+expect_reject "duplicate sha256 hides digest-less resource url" ":5: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  resource \"r\" do
+    url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+  end"
+expect_reject "duplicate sha256 on a single url" ":1: 1 url(s) but 2 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA"
+expect_reject "duplicate sha256 in if branch hides digest-less else branch" ":6: 1 url(s) but 0 pinned sha256" "  if Hardware::CPU.intel?
+    $GOOD_URL
+    $GOOD_SHA
+    $GOOD_SHA
+  else
+    url \"https://github.com/tuna-os/foo/releases/download/v1/arm.bin\"
+  end"
+expect_reject "duplicate sha256 hides digest-less patch url" ":5: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  patch do
+    url \"https://github.com/tuna-os/foo/releases/download/v1/fix.patch\"
+  end"
+expect_reject "two urls and two digests in the same block" ":1: 2 url(s) and 2 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  url \"https://github.com/tuna-os/foo/releases/download/v1/other.tgz\""
+expect_reject "sha256 outside on_linux block" ":3: 1 url(s) but 0 pinned sha256" "  $GOOD_SHA
+  on_linux do
+    $GOOD_URL
+  end"
+expect_reject "duplicate sha256 hides digest-less braced resource" ":5: 1 url(s) but 0 pinned sha256" "  $GOOD_URL
+  $GOOD_SHA
+  $GOOD_SHA
+  resource(\"r\") { url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\" }"
 expect_reject "malformed digest in a block" ":4: sha256 must be 64 lowercase hex characters: abc" "  $GOOD_URL
   $GOOD_SHA
   resource(\"r\") { $GOOD_URL; sha256('abc') }"
@@ -534,6 +568,48 @@ run_fixture '  # Docs: https://docs.brew.sh/Formula-Cookbook, never sha256 :no_c
   end
   resource("r") { url('"'https://github.com/tuna-os/foo/releases/download/v#{version}/r.bin'"'); '"$GOOD_SHA"' }'
 assert_exit "comment, homepage, git head, feed, bottle, block resource: exits 0" 0 "$code"
+
+run_fixture "  $GOOD_URL
+  $GOOD_SHA
+  resource \"r\" do
+    url \"https://github.com/tuna-os/foo/releases/download/v1/r.bin\"
+    $GOOD_SHA
+  end
+  patch do
+    url \"https://github.com/tuna-os/foo/releases/download/v1/fix.patch\"
+    $GOOD_SHA
+  end
+  on_macos do
+    if Hardware::CPU.intel?
+      $GOOD_SHA
+      url \"https://github.com/tuna-os/foo/releases/download/v1/darwin-amd64.tgz\"
+    elsif Hardware::CPU.arm?
+      $GOOD_SHA
+      url \"https://github.com/tuna-os/foo/releases/download/v1/darwin-arm64.tgz\"
+    end
+  end
+  livecheck do
+    url \"https://github.com/tuna-os/foo/releases.atom\"
+  end"
+assert_exit "resource, patch, sha256-first if/elsif, and livecheck each paired: exits 0" 0 "$code"
+
+# shellcheck disable=SC2016
+run_fixture '  '"$GOOD_URL"'
+  '"$GOOD_SHA"'
+  livecheck { url "https://github.com/tuna-os/foo/releases.atom" }
+  def install
+    bin.install "foo" if OS.linux?
+    rm "tmp" unless File.exist?("keep")
+    x = bin/"foo"
+    y = x.gsub(%r{#keep}, "ok")
+  end
+  caveats <<~EOS
+    if true
+      url "https://github.com/tuna-os/foo/releases/download/v1/example.tgz"
+      sha256 "bad"
+    end
+  EOS'
+assert_exit "braced livecheck, postfix if/unless, %r{#}, division, and heredoc keywords: exits 0" 0 "$code"
 
 HEX_A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 HEX_B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
