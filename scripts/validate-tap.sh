@@ -119,12 +119,8 @@ while IFS= read -r -d '' file; do
     # <line the statement starts on>:<quoted string> for each quoted string
     # that is not a digest-less part of the hash: a platform key ("p" =>,
     # "p":) or a cellar: path.
-    while IFS= read -r entry; do
-        digest="${entry#*:}"
-        if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
-            fail "$file:${entry%%:*}: sha256 must be 64 lowercase hex characters: $digest"
-        fi
-    done < <(START_RE="$SHA256_START_RE" awk '
+    bottle_ok=0
+    if ! bottle_out="$(START_RE="$SHA256_START_RE" awk '
         function analyze(   rest, pre, q, post, seen) {
             rest = buf; seen = ""
             while (match(rest, /["\047][^"\047]*["\047]/)) {
@@ -183,7 +179,24 @@ while IFS= read -r -d '' file; do
         }
         BEGIN { START_RE = ENVIRON["START_RE"] }
         { run($0) }
-        END { if (active) analyze() }' <<<"$code")
+        END { if (active) analyze(); print "DONE" }' <<<"$code")"; then
+        fail "$file: bottle sha256 scanner failed"
+    else
+        while IFS= read -r entry; do
+            if [ "$entry" = "DONE" ]; then
+                bottle_ok=1
+                continue
+            fi
+            [ -n "$entry" ] || continue
+            digest="${entry#*:}"
+            if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+                fail "$file:${entry%%:*}: sha256 must be 64 lowercase hex characters: $digest"
+            fi
+        done <<<"$bottle_out"
+        if [ "$bottle_ok" -ne 1 ]; then
+            fail "$file: bottle sha256 scanner did not complete"
+        fi
+    fi
 
     # Every url needs a digest of its own within the same enclosing block
     # (top level, class/cask, resource, patch, on_macos, on_linux, if/elsif/else,
@@ -191,30 +204,8 @@ while IFS= read -r -d '' file; do
     # hiding a missing digest in another, regardless of statement order within a
     # block. Livecheck blocks poll a feed URL (not a download) and bottle
     # digests have no url, so both are excluded from pairing.
-    while IFS=: read -r kind line rest; do
-        case "$kind" in
-            BAD_SHA)
-                fail "$file:$line: sha256 must be 64 lowercase hex characters: $rest"
-                ;;
-            PAIR)
-                IFS=: read -r u_cnt s_cnt reason <<<"$rest"
-                case "$reason" in
-                    multi)
-                        fail "$file:$line: $u_cnt url(s) and $s_cnt pinned sha256 digest(s) in one block — every download must be digest-pinned"
-                        ;;
-                    mismatch)
-                        fail "$file:$line: $u_cnt url(s) but $s_cnt pinned sha256 digest(s) — every download must be digest-pinned"
-                        ;;
-                    empty)
-                        fail "$file: $u_cnt url(s) but $s_cnt pinned sha256 digest(s) — every download must be digest-pinned"
-                        ;;
-                esac
-                ;;
-            UNTERM)
-                fail "$file:$line: $rest"
-                ;;
-        esac
-    done < <(awk '
+    scanner_ok=0
+    if ! scanner_out="$(awk '
         function tok_state(e, k, d, cmd) {
             expect_expr = e; last_tok_cont = k; after_dot = d; had_space = 0
             after_cmd = cmd; in_class_header = 0
@@ -257,10 +248,13 @@ while IFS= read -r -d '' file; do
             if (name !~ /^[a-z_]/ || name ~ /[?!]$/ || is_keyword(name)) return
             locals[var_scope[var_sp], name] = 1
         }
-        function finalize_sha256() {
+        function finalize_sha256(   bad_val) {
             blk_sha[sp]++; total_shas++
             if (cand_sha_val !~ /^[0-9a-f]{64}$/) {
-                printf "BAD_SHA:%d:%s\n", cand_sha_line, cand_sha_val
+                bad_val = cand_sha_val
+                gsub(/\r/, "\\r", bad_val)
+                gsub(/\n/, "\\n", bad_val)
+                printf "BAD_SHA:%d:%s\n", cand_sha_line, bad_val
             }
             pending_call = ""
         }
@@ -652,7 +646,41 @@ while IFS= read -r -d '' file; do
             if (total_shas == 0 && !pair_failed) {
                 printf "PAIR:0:%d:%d:empty\n", total_urls, total_shas
             }
-        }' "$file")
+            print "DONE"
+        }' "$file")"; then
+        fail "$file: url/sha256 block scanner failed"
+    else
+        while IFS=: read -r kind line rest; do
+            case "$kind" in
+                BAD_SHA)
+                    fail "$file:$line: sha256 must be 64 lowercase hex characters: $rest"
+                    ;;
+                PAIR)
+                    IFS=: read -r u_cnt s_cnt reason <<<"$rest"
+                    case "$reason" in
+                        multi)
+                            fail "$file:$line: $u_cnt url(s) and $s_cnt pinned sha256 digest(s) in one block — every download must be digest-pinned"
+                            ;;
+                        mismatch)
+                            fail "$file:$line: $u_cnt url(s) but $s_cnt pinned sha256 digest(s) — every download must be digest-pinned"
+                            ;;
+                        empty)
+                            fail "$file: $u_cnt url(s) but $s_cnt pinned sha256 digest(s) — every download must be digest-pinned"
+                            ;;
+                    esac
+                    ;;
+                UNTERM)
+                    fail "$file:$line: $rest"
+                    ;;
+                DONE)
+                    scanner_ok=1
+                    ;;
+            esac
+        done <<<"$scanner_out"
+        if [ "$scanner_ok" -ne 1 ]; then
+            fail "$file: url/sha256 block scanner did not complete"
+        fi
+    fi
 
     # A launcher that extends LD_LIBRARY_PATH with a bare "$LD_LIBRARY_PATH"
     # leaves an empty entry when the variable is unset, and the loader reads

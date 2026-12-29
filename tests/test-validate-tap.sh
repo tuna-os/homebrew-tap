@@ -842,6 +842,62 @@ expect_reject "bad bottle digest after a # inside a string" ":6: $BAD_DIGEST_MSG
   end"
 teardown_fake_bin
 
+# --- Case 5a: awk scanner failures must fail closed -------------------------
+# A failing, missing, or truncated awk invocation must never leave a file
+# marked ok; both the bottle sha256 scanner and the structural url/sha256
+# block scanner must fail closed with exit 1 and an error message.
+setup_fake_bin
+cat >"$fake_bin_dir/ruby" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = "-c" ] || exit 1
+echo "Syntax OK"
+exit 0
+EOF
+chmod +x "$fake_bin_dir/ruby"
+REAL_AWK="$(command -v awk)"
+
+run_with_awk_stub() {
+    local stub_body="$1" formula_body="$2"
+    printf '%s\n' "$stub_body" >"$fake_bin_dir/awk"
+    chmod +x "$fake_bin_dir/awk"
+    run_fixture "$formula_body"
+}
+
+run_with_awk_stub '#!/usr/bin/env bash
+exit 2' "  $GOOD_URL
+  url \"https://github.com/tuna-os/foo/releases/download/v1/other.tgz\""
+assert_exit "failing awk stub (exit 2): exits 1" 1 "$code"
+assert_contains "failing awk stub (exit 2): reports failure" "FAIL: Formula/foo.rb:" "$out"
+
+run_with_awk_stub '#!/usr/bin/env bash
+exit 0' "  $GOOD_URL
+  url \"https://github.com/tuna-os/foo/releases/download/v1/other.tgz\""
+assert_exit "silent awk stub (exit 0 without output): exits 1" 1 "$code"
+assert_contains "silent awk stub (exit 0 without output): reports failure" "FAIL: Formula/foo.rb:" "$out"
+
+run_with_awk_stub "#!/usr/bin/env bash
+if [ -n \"\${START_RE:-}\" ]; then
+    exec \"$REAL_AWK\" \"\$@\"
+fi
+exit 2" "  $GOOD_URL
+  url \"https://github.com/tuna-os/foo/releases/download/v1/other.tgz\""
+assert_exit "failing structural awk stub only: exits 1" 1 "$code"
+assert_contains "failing structural awk stub only: names scanner failure" "FAIL: Formula/foo.rb: url/sha256 block scanner failed" "$out"
+
+run_with_awk_stub "#!/usr/bin/env bash
+if [ -n \"\${START_RE:-}\" ]; then
+    exit 2
+fi
+exec \"$REAL_AWK\" \"\$@\"" "  $GOOD_URL
+  $GOOD_SHA
+  bottle do
+    root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
+    sha256 sonoma: \"zzz\"
+  end"
+assert_exit "failing bottle awk stub only: exits 1" 1 "$code"
+assert_contains "failing bottle awk stub only: names bottle scanner failure" "FAIL: Formula/foo.rb: bottle sha256 scanner failed" "$out"
+teardown_fake_bin
+
 # --- Case 6: the CI selector handles all changed paths ---------------------
 # Extract the actual `sel` run block so the regression test exercises the
 # workflow implementation rather than a copy of its matching expression.
