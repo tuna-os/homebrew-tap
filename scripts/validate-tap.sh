@@ -267,7 +267,7 @@ while IFS= read -r -d '' file; do
     # an empty entry as the current working directory.
     while IFS= read -r entry; do
         fail "$file:${entry%%:*}: LD_LIBRARY_PATH is extended without a guard (an unset variable puts the working directory on the library path); use \${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
-    done < <(grep -nE '(^|[^+]):\$\{?LD_LIBRARY_PATH\}?|\$\{?LD_LIBRARY_PATH\}?:([^+}-]|$)' "$file" || true)
+    done < <(grep -nE '(^|[^+]):\$\{?LD_LIBRARY_PATH\}?|\$\{?LD_LIBRARY_PATH\}?:([^+}-]|$)|\$\{LD_LIBRARY_PATH:?-\}:' "$file" || true)
 
     if [ "$download_status" -eq "$file_status" ]; then
         echo "  ok: $file"

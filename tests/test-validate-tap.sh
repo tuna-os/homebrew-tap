@@ -288,10 +288,16 @@ assert_exit "guarded-library-path: exits 0" 0 "$code"
 write_launcher_cask append '$this_dir/usr/lib:$LD_LIBRARY_PATH'
 # shellcheck disable=SC2016
 write_launcher_cask prepend '${LD_LIBRARY_PATH}:$this_dir/usr/lib'
+# shellcheck disable=SC2016
+write_launcher_cask empty-default-prepend '${LD_LIBRARY_PATH:-}:$this_dir/usr/lib'
+# shellcheck disable=SC2016
+write_launcher_cask unset-default-prepend '${LD_LIBRARY_PATH-}:$this_dir/usr/lib'
 out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
 assert_exit "unguarded-library-path: exits 1" 1 "$code"
 assert_contains "unguarded-library-path: reports the append" "FAIL: Casks/append.rb:5: LD_LIBRARY_PATH is extended without a guard" "$out"
 assert_contains "unguarded-library-path: reports the prepend" "FAIL: Casks/prepend.rb:5: LD_LIBRARY_PATH is extended without a guard" "$out"
+assert_contains "unguarded-library-path: reports the :- prepend" "FAIL: Casks/empty-default-prepend.rb:5: LD_LIBRARY_PATH is extended without a guard" "$out"
+assert_contains "unguarded-library-path: reports the - prepend" "FAIL: Casks/unset-default-prepend.rb:5: LD_LIBRARY_PATH is extended without a guard" "$out"
 rm -rf "$scratch"
 teardown_fake_bin
 
