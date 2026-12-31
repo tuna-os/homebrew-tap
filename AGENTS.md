@@ -20,12 +20,16 @@ inside the org or a wrong-but-well-formed `sha256` still passes it.
 
 A URL may interpolate only `version` and its accessors.
 `scripts/check-version.rb` reads each file with Ripper: `version` is set as a
-statement of its own (top level of the class or cask, an `on_*` block or an
-`if`) to `:latest` or one plain literal of `[A-Za-z0-9._+,~-]` with no `..` and
-no lone-dot part. Every other use of the word outside comments fails unless it
-is a form the checker lists (mostly `#{version}` reads), so a new form has to be
-added there with a test. Without ruby, any file that mentions `version` fails.
-This does not catch code that builds the method name at run time
+statement of its own (top level of the class or cask, a Homebrew `on_*` block
+or an `if`) to `:latest` or one plain literal of `[A-Za-z0-9._+,~-]` with no
+`..` and no lone-dot part. Every other use of the word outside comments,
+including in a string with its escapes read, fails unless it is a form the
+checker lists (mostly `#{version}` reads), so a new form has to be added there
+with a test. That includes prose: `desc`, `name`, `homepage` and `license` may
+not contain the word. A file may not redefine a name the checker relies on
+(Homebrew's block methods, the version accessors, `assert_match`,
+`shell_output`), or name one as a whole string or symbol. Without ruby, any file that mentions `version` fails. This
+does not catch code that builds a method name or code at run time
 (`send("ver" + "sion", …)`).
 
 Since [#81](https://github.com/tuna-os/homebrew-tap/pull/81), `ci.yml` also
