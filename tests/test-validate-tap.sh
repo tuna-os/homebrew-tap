@@ -641,7 +641,7 @@ run_fixture '  # Docs: https://docs.brew.sh/Formula-Cookbook, never sha256 :no_c
   bottle do
     root_url "https://github.com/tuna-os/foo/releases/download/v1.0.0"
   end
-  resource("r") { url('"'https://github.com/tuna-os/foo/releases/download/v#{version}/r.bin'"'); '"$GOOD_SHA"' }'
+  resource("r") { url('"'https://github.com/tuna-os/foo/releases/download/v1.0.0/r.bin'"'); '"$GOOD_SHA"' }'
 assert_exit "comment, homepage, git head, feed, bottle, block resource: exits 0" 0 "$code"
 
 HEX_A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -771,6 +771,220 @@ expect_reject "bad bottle digest after a # inside a string" ":6: $BAD_DIGEST_MSG
     root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
     sha256 cellar: \"/opt/#{HOMEBREW_PREFIX}\", sonoma: \"zzz\" # it's
   end"
+# A url interpolates the version, so a "../" in the version line repoints the
+# download without touching the url (#175).
+# shellcheck disable=SC2016
+VERSION_URL='url "https://github.com/tuna-os/foo/releases/download/v#{version}/foo.tar.gz"'
+BAD_VERSION="version must be a plain literal"
+TRAVERSAL='1/../../../../../evil-org/x/releases/download/v1'
+if [ -z "$REAL_RUBY" ]; then
+    echo "  skip: version cases (no real ruby with ripper on PATH)"
+else
+
+for bad in "version \"$TRAVERSAL\"" "version '$TRAVERSAL'" \
+    "version(\"$TRAVERSAL\")" "version ('$TRAVERSAL')" "version\"$TRAVERSAL\"" \
+    'version ".."' 'version "1..2"' 'version "%2e%2e"' 'version "1/2"' 'version "1;/.."' \
+    'version "1#{x}"' 'version "1" + "/.."' 'version "1" "/.."' 'version("1") + "/.."' \
+    'version %q(../..)' 'version DIR' $'version(\n    "../..")' \
+    'self.version "../.."' 'version "1"; version "../.."' 'on_linux { version "../.." }'; do
+    expect_reject "unsafe version ($bad)" ":2: $BAD_VERSION" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done
+
+for good in 'version "1.2.3"' "version '1.2.3'" 'version("1.2.3")' 'version "1.2,45+a~b_c-d"' \
+    'version :latest' 'version "1.2.3" # it'\''s pinned' 'version "1.2.3" if OS.mac?'; do
+    run_fixture "  $good
+  $VERSION_URL
+  $GOOD_SHA"
+    assert_exit "safe version ($good): exits 0" 0 "$code"
+done
+
+# Every other use of the word is refused, wherever it stands: a list of the
+# places a call can start always misses one.
+T="\"$TRAVERSAL\""
+for bad in "version=$T" "version, _ = $T" "version ||= $T" "version+=$T" "_, version = $T" \
+    "x, version=$T" "@version = $T" "on_linux { |x| version $T }" "on_linux do |x| version $T end" \
+    "begin version $T; end" "x = version $T" "arch = 1 && version($T)" "true ? version($T) : 0" \
+    "send(:version, $T)" "public_send :version, $T" "send(\"version\", $T)" "def version; $T; end" \
+    "url \"x\", version: $T" 'version "1" unless version "x/." + "./y"' \
+    'version "1" unless version "%2e%2e/%2e%2e/evil"' 'version "1" if version("%2e%2e/%2e%2e/evil")' \
+ "version.concat($T)" "version << $T" "version.replace $T" \
+    "v = version" "\"#{version $T}\"" "x = \"#{version %q(../..)}\"" \
+    'version.dots_to_slashes' \
+    'system "x", "y version=1"' \
+    'x = version.to_s' 'version.to_s << "/.."' 'version.to_s.concat("/..")' 'assert_match version.to_s << "/..", "x"' \
+    'f("(", version(")/../x"))'; do
+    expect_reject "version used unsafely ($bad)" ":2: $BAD_VERSION" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done
+
+# A use further down is reported on its own line.
+while IFS='|' read -r line bad; do
+    bad="$(printf '%b' "$bad")"
+    expect_reject "version used unsafely ($bad)" ":$line: $BAD_VERSION" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done <<'EOF'
+3|x = "\n#{version %q(../..)}"
+2|version "1"\n  .concat("/../..")
+2|version "1"\n  # c\n  &.concat("/../..")
+EOF
+
+for good in 'assert_match(version.to_s, shell_output("#{bin}/foo --version"))' 'assert_match "v#{version}", shell_output("#{bin}/foo version")' \
+    'assert_match version.to_s, shell_output("#{bin}/foo --version")' \
+    'ldflags = "-s -X github.com/tuna-os/foo/cmd.version=v#{version}"' 'version_scheme 1' \
+    'version "1.2.3" unless Hardware::CPU.arm?' 'version "1" if x'; do
+    run_fixture "  $good
+  $VERSION_URL
+  $GOOD_SHA"
+    assert_exit "harmless version use ($good): exits 0" 0 "$code"
+done
+
+# Removing text line by line cannot tell code from the inside of a string, so
+# each of these once passed. Format: reported line|fixture lines.
+while IFS='|' read -r line bad; do
+    bad="$(printf '%b' "$bad")"
+    bad="${bad//TRAVERSAL/$TRAVERSAL}"
+    expect_reject "version hidden from a line filter ($bad)" ":$line: $BAD_VERSION" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done <<'EOF'
+2|desc "##{version %q(TRAVERSAL)}"
+2|homepage "##{version %q(TRAVERSAL)}"
+2|name "##{version %q(TRAVERSAL)}"
+2|license "##{version %q(TRAVERSAL)}"
+3|x = "\n# #{version %q(TRAVERSAL)}"
+3|x = <<~EOS\n# #{version %q(TRAVERSAL)}\nEOS
+3|x = "\n#"; version "TRAVERSAL"
+3|x = %(\n#); version "TRAVERSAL"
+3|x = "\ndesc "; version 'TRAVERSAL' # y"
+3|x = "\nversion '1' # #{version %q(../..)}"
+3|x = "\nversion '1' # x"; version "../.."
+3|x = %q/\nshell_output("#{bin}/;version ")\n/../.."
+3|x = %q/\n-X a/;self.version="../.."
+3|x = "\nshell_output("; version ")\n/../.."
+EOF
+
+# What a statement's value is used for matters: brew hands back the stored
+# string, which can then be changed in place.
+for bad in 'version "."' "version ','" 'version "1,."' 'version(version "1") ' \
+    'x = (version "1")' '(version "1") << "/.."' 'version("1").concat("/..")' \
+    'x = if true then version "1" end' 'def f; version "1"; end' 'send(:"version", "x")' \
+    '@version.concat("/..")' 'method(:version).call("../..")' 'x = desc "version"' \
+    'send "version", "../.."' '"#{version.concat(%q(/..))}"' '"#@version"'; do
+    expect_reject "version used unsafely ($bad)" ":2: $BAD_VERSION" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done
+
+# Comments and the text of a string are not code, and a platform block may set
+# the version.
+for good in '# set the version with version "../.."' 'x = 1 # version "../.."' \
+    $'x = 1\n=begin\nversion "../.."\n=end' $'on_macos do\n    version "1.2.3"\n  end' \
+    $'if OS.mac?\n    version "1"\n  else\n    version "2"\n  end' \
+    'version "1.2.3" # the version' \
+    'version "1" #{version %q(../..)}'; do
+    run_fixture "  $good
+  $VERSION_URL
+  $GOOD_SHA"
+    assert_exit "version in a comment, text or platform block ($good): exits 0" 0 "$code"
+done
+
+# A literal can be read back and sent, or evaluated, so no text field may hold
+# the word: prose is as good to instance_eval as code.
+for bad in "homepage \"version\"; send homepage, $T" "desc \"version\"; send desc, $T" \
+    "license \"version\"; send(license, $T)" "name \"version\"; send(name.first, $T)" \
+    'desc "version '\''9/../x'\''"; instance_eval desc' 'desc "A version manager"' \
+    "def self.desc(s) = send(s, $T); desc \"version\""; do
+    expect_reject "version in a text field ($bad)" ":2: $BAD_VERSION" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done
+
+# The word is matched in what a literal means, not in how it is spelled.
+for bad in 'instance_eval "\nversion '\''9/../x'\''"' "send(\"\\tversion\".strip, $T)" \
+    "send(\"\\rversion\".strip, $T)" "send(\"\\x76ersion\", $T)" "send(\"ver\\x73ion\", $T)" \
+    "send(\"\\166ersion\", $T)" "send(\"\\u0076ersion\", $T)" "send(\"\\u{76}ersion\", $T)" \
+    "send(\"\\u{76 65}rsion\", $T)" "send(:\"\\x76ersion\", $T)" "send(%W[\\x76ersion].first, $T)" \
+    "send(\"ver\" \"sion\", $T)" "send(\"ver\\
+sion\", $T)"; do
+    expect_reject "escaped version ($bad)" ":2: $BAD_VERSION" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done
+
+# A string that is let through must not be able to set the version by itself.
+for bad in 'instance_eval %q(-X 1/self.version="../..")' \
+    'instance_eval "-X github.com/tuna-os/foo/self.version=#{x}"' \
+    'x = "-X github.com/tuna-os/foo/cmd.version=../.."' \
+    'x = "\x76ersion -X github.com/tuna-os/foo/cmd.version=v#{version}"' \
+    "send(\"\\ccversion\"[1..], $T)"; do
+    expect_reject "unsafe ldflag ($bad)" ":2: $BAD_VERSION" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done
+
+# The checker trusts what these names do, so a file may not give them another
+# meaning. Format: reported line|fixture lines.
+while IFS='|' read -r line name bad; do
+    bad="$(printf '%b' "$bad")"
+    expect_reject "redefined name ($bad)" ":$line: $name must not be redefined" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done <<'EOF'
+2|on_linux|def self.on_linux = yield.concat("/../..")\n  on_linux do\n    version "1"\n  end
+2|on_macos|def on_macos; yield.concat("/.."); end
+2|cask|def cask(*) = yield.concat("/..")
+2|on_linux|define_singleton_method(:on_linux) { |&b| b.call.concat("/..") }
+2|on_linux|define_method("on_linux") { nil }
+2|on_arm|alias on_arm tap
+2|on_arm|alias_method :on_arm, :tap
+2|assert_match|def self.assert_match(a, _) = a.concat("/..")
+2|shell_output|def shell_output(s) = instance_eval(s)
+3|major|class Version\n    def major = "../.."\n  end
+2|to_s|define_method(:to_s) { "../.." }
+2|on_linux|instance_eval "def self.on_linux = yield.concat('/..')"
+2|cask|class_eval %q(alias cask tap)
+EOF
+
+# Only Homebrew's own blocks are known to drop what the setter hands back.
+for bad in 'on_x do version "1" end' 'tap do version "1" end'; do
+    expect_reject "version in another block ($bad)" ":2: $BAD_VERSION" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done
+
+for good in $'on_arm do\n    version "1"\n  end' $'on_sonoma :or_newer do\n    version "1"\n  end' \
+    $'def install\n  end' 'x = "tab\there" "and there"' 'x = %w[a].map(&:to_s)' \
+    'system "patch-tool", "--first"'; do
+    run_fixture "  $good
+  $VERSION_URL
+  $GOOD_SHA"
+    assert_exit "allowed block or definition ($good): exits 0" 0 "$code"
+done
+
+fi
+
+# Without ripper the script cannot tell code from text, so it does not guess.
+REAL_RUBY='' run_fixture '  version "1.2.3"
+  '"$VERSION_URL"'
+  '"$GOOD_SHA"
+assert_exit "version without ripper: exits 1" 1 "$code"
+assert_contains "version without ripper: message" "FAIL: Formula/foo.rb: checking how version is used needs ruby with ripper" "$out"
+
+# Only the version is checked, so only the version may be interpolated.
+if [ -n "$REAL_RUBY" ]; then
+# shellcheck disable=SC2016
+    run_fixture '  url "https://github.com/tuna-os/foo/releases/download/v#{version.major}/foo-#{version.csv.first}.tar.gz"
+  '"$GOOD_SHA"
+    assert_exit "version accessors in url: exits 0" 0 "$code"
+fi
+# shellcheck disable=SC2016
+expect_reject "other name in url" ":2: $UNPUBLISHED" '  url "https://github.com/tuna-os/foo/releases/download/#{tag}/foo.tar.gz"
+  '"$GOOD_SHA"
+
 # --- Case 6: url and sha256 are paired per block ----------------------------
 # Only the Ripper checker can do this; without ruby the script compares the
 # file-wide totals.
