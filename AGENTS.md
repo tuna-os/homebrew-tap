@@ -18,13 +18,15 @@ ruby; without it only the per-file totals are compared. With ruby, every string
 an `if` block). It never downloads anything, so a 404 URL
 inside the org or a wrong-but-well-formed `sha256` still passes it.
 
-A URL may interpolate only `version` and its accessors. `version` is set on a
-line of its own as `:latest` or one plain literal of `[A-Za-z0-9._+,~-]` without
-`..`, optionally followed by `if`/`unless` and an `OS` or `Hardware::CPU`
-platform test. Every other use of the word outside comments fails unless it is
-a form listed in `unsafe_version_lines` (mostly interpolated reads such as
-`#{version}` and `#{version.major}`), so a new form has to be added there with a test. This does not
-catch code that builds the method name at run time (`send("ver" + "sion", …)`).
+A URL may interpolate only `version` and its accessors.
+`scripts/check-version.rb` reads each file with Ripper: `version` is set as a
+statement of its own (top level of the class or cask, an `on_*` block or an
+`if`) to `:latest` or one plain literal of `[A-Za-z0-9._+,~-]` with no `..` and
+no lone-dot part. Every other use of the word outside comments fails unless it
+is a form the checker lists (mostly `#{version}` reads), so a new form has to be
+added there with a test. Without ruby, any file that mentions `version` fails.
+This does not catch code that builds the method name at run time
+(`send("ver" + "sion", …)`).
 
 Since [#81](https://github.com/tuna-os/homebrew-tap/pull/81), `ci.yml` also
 has `test-formula` and `test-cask` jobs: `brew audit`, then a Linux install of

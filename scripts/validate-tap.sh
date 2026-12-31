@@ -48,60 +48,13 @@ CALL_RE="^[^A-Za-z0-9_]?([a-z_]+)[[:space:](]*[\"'](.*)\$"
 # commits under it (/archive/<commit>, /raw/<commit>, /archive/refs/pull/<n>).
 # Release assets (or their directory, for a bottle root_url), tag archives and
 # the release feed a livecheck polls all need write access to the repository.
-# Only the version may be interpolated: its value is checked below.
+# Only the version may be interpolated: check-version.rb checks its value.
 SEGMENT_RE='([A-Za-z0-9._+~-]|#\{version(\.[a-z0-9_]+)*\})+'
 REPO_RE="^${ALLOWED_URL_PREFIX}[A-Za-z0-9._-]+(\\.git)?\$"
 PUBLISHED_RE="^${ALLOWED_URL_PREFIX}[A-Za-z0-9._-]+/(releases/download/${SEGMENT_RE}(/${SEGMENT_RE})?"
 PUBLISHED_RE+="|archive/refs/tags/${SEGMENT_RE}\\.(tar\\.gz|zip)|releases\\.atom)\$"
 DOT_SEGMENT_RE='/\.{1,2}(/|$)|%2[Ee]'
 download_status=0
-
-# A url that interpolates the version is only as safe as its value: "../" there
-# leaves the org while the url text still looks right. Ruby can set it from too
-# many places to list, so it is the other way round: the forms below are removed
-# from a copy of the file, and any "version" left over fails.
-#
-# The one way to set it: a line of its own holding a literal with no two dots
-# in a row, or :latest, optionally under a platform condition.
-SAFE_CHARS='[A-Za-z0-9_+,~-]+'
-SAFE_VERSION="(\\.|(\\.?${SAFE_CHARS})+\\.?)"
-SAFE_VERSION_ARG="(\"${SAFE_VERSION}\"|'${SAFE_VERSION}'|:latest)"
-PLATFORM_RE='(OS\.(mac|linux)|Hardware::CPU\.(arm|intel))\?'
-SET_RE="^[[:space:]]*version([[:space:]]*\\([[:space:]]*${SAFE_VERSION_ARG}[[:space:]]*\\)|[[:space:]]*${SAFE_VERSION_ARG})"
-SET_RE+="([[:space:]]+(if|unless)[[:space:]]+${PLATFORM_RE})?[[:space:]]*(#([^{].*)?)?\$"
-# Accessors an interpolation may read: none can add a slash or a dot.
-ACCESSOR_RE='\.(major_minor_patch|major_minor|major|minor|patch|before_comma|after_comma|csv|first|last|second|third|to_s|no_dots)'
-
-# Prints <line>:<text> for each line that uses "version" any other way.
-unsafe_version_lines() {
-    local number
-    while IFS= read -r number; do
-        printf '%s:%s\n' "$number" "$(sed -n "${number}p" "$1")"
-    done < <(
-        # Whole-line comments are blanked, but not a "#{" line: inside a
-        # multi-line string that is code. In order: the statement above,
-        # interpolated reads, a test's assert_match version.to_s (elsewhere
-        # to_s can hand out the stored string, to be changed in place), a
-        # shell_output command ending in --version or " version", a Go -X
-        # ldflag, a plain text field.
-        sed -E \
-            -e 's/^[[:space:]]*#([^{].*)?$//' \
-            -e "s/${SET_RE}/@set/" \
-            -e "s/#\\{version(${ACCESSOR_RE})*\\}/@/g" \
-            -e 's/#\{bin\}/@/g' \
-            -e 's/(assert_match[[:space:](]+)version\.to_s,/\1@,/g' \
-            -e "s/shell_output\\(\"[^\"'\\\\#{}]*[ /-]version\"\\)/@/g" \
-            -e 's#(-X [A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+\.)version=#\1@=#g' \
-            -e 's/^[[:space:]]*(desc|name|homepage|license)[[:space:]]+"([^"\\#]|#[^{"\\])*"[[:space:]]*$//' \
-            "$1" |
-            awk '
-                # A leading .method continues the statement before it.
-                /^@set$/ { set = 1; next }
-                /^[[:space:]]*$/ { next }
-                (set && /^[[:space:]]*&?\./) || /(^|[^A-Za-z0-9_])version([^A-Za-z0-9_]|$)/ { print NR }
-                { set = 0 }'
-    )
-}
 
 # Where a sha256 statement can start: at the start of a line or after ; or {.
 SHA256_START_RE='(^|[;{])[[:space:]]*sha256'
@@ -117,13 +70,32 @@ fail() {
 script_dir="${BASH_SOURCE[0]%/*}"
 [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir="."
 PAIR_CHECKER="$script_dir/pair-downloads.rb"
-PAIR_DONE="pair-downloads: done"
+VERSION_CHECKER="$script_dir/check-version.rb"
 pair_with_ruby=0
 if command -v ruby >/dev/null 2>&1 && ruby -e 'require "ripper"' >/dev/null 2>&1; then
     pair_with_ruby=1
 else
     echo "WARNING: no ruby with ripper; comparing url and sha256 totals per file, not per block." >&2
 fi
+
+# ruby_check SCRIPT MARKER FILE NAME: each line the script prints before its
+# completion marker is a failure.
+ruby_check() {
+    local out status=0 done_seen=0 failed=0 line
+    out="$(ruby "$1" "$3" 2>&1)" || status=$?
+    while IFS= read -r line; do
+        if [ "$line" = "$2" ]; then
+            done_seen=1
+        elif [ -n "$line" ]; then
+            fail "$line"
+            failed=1
+        fi
+    done <<<"$out"
+    # A crash, or a failure that says nothing, must not read as a pass.
+    if [ "$done_seen" -ne 1 ] || { [ "$status" -ne 0 ] && [ "$failed" -eq 0 ]; }; then
+        fail "$3: $4 did not complete"
+    fi
+}
 
 while IFS= read -r -d '' file; do
     file_status="$download_status"
@@ -160,9 +132,15 @@ while IFS= read -r -d '' file; do
         fi
     done < <(grep -noE "$URL_RE" <<<"$code" || true)
 
-    while IFS= read -r entry; do
-        fail "$file:${entry%%:*}: version must be a plain literal of [A-Za-z0-9._+,~-] without two dots in a row, on a line of its own, and otherwise only read: ${entry#*:}"
-    done < <(unsafe_version_lines "$file")
+    # A url that interpolates the version is only as safe as its value: "../"
+    # there leaves the org while the url text still looks right. Only a Ruby
+    # parser can tell code from the text of a string, so without one a file
+    # that mentions version fails.
+    if [ "$pair_with_ruby" -eq 1 ]; then
+        ruby_check "$VERSION_CHECKER" "check-version: done" "$file" "version check"
+    elif grep -qw version "$file"; then
+        fail "$file: checking how version is used needs ruby with ripper"
+    fi
 
     # sha256 :no_check turns off download verification entirely.
     while IFS= read -r entry; do
@@ -264,22 +242,7 @@ while IFS= read -r -d '' file; do
     # Every url needs a digest of its own; one sha256 anywhere in the file, or
     # a second one beside another url, must not cover it.
     if [ "$pair_with_ruby" -eq 1 ]; then
-        pair_status=0
-        pair_out="$(ruby "$PAIR_CHECKER" "$file" 2>&1)" || pair_status=$?
-        pair_done=0
-        pair_failed=0
-        while IFS= read -r line; do
-            if [ "$line" = "$PAIR_DONE" ]; then
-                pair_done=1
-            elif [ -n "$line" ]; then
-                fail "$line"
-                pair_failed=1
-            fi
-        done <<<"$pair_out"
-        # A crash, or a failure that says nothing, must not read as a pass.
-        if [ "$pair_done" -ne 1 ] || { [ "$pair_status" -ne 0 ] && [ "$pair_failed" -eq 0 ]; }; then
-            fail "$file: url/sha256 pairing check did not complete"
-        fi
+        ruby_check "$PAIR_CHECKER" "pair-downloads: done" "$file" "url/sha256 pairing check"
     else
         # A livecheck block's url names a page to poll, not a download.
         url_count="$(awk '
