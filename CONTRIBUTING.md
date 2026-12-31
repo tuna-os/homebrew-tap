@@ -96,7 +96,8 @@ The command prints `<asset>: OK` when the digest matches.
 The script also checks each formula that GoReleaser generates. The header of
 such a file says `DO NOT EDIT`. Renovate must not change such a formula, so
 `renovate.json` must have a `packageRules` entry for the file, with
-`"enabled": false`. If you add a generated formula, add this entry in the
+`"enabled": false`. Do not add other `match*` keys to this entry, and do not
+enable the file again in a later entry. If you add a generated formula, add this entry in the
 same pull request.
 
 CI (`.github/workflows/ci.yml`) has a `Validate formulas and casks` job

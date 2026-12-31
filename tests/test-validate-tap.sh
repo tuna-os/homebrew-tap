@@ -247,6 +247,34 @@ out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$
 assert_exit "generated-excluded: exits 0" 0 "$code"
 assert_contains "generated-excluded: reports the file ok" "ok: Formula/gen.rb" "$out"
 rm -rf "$scratch"
+
+# Every matcher in a rule must match, so another match* key narrows the
+# exclusion and leaves the other updates enabled.
+make_generated_tap
+cat >"$scratch/renovate.json" <<'EOF'
+{
+  "packageRules": [
+    { "matchFileNames": ["Formula/gen.rb"], "matchUpdateTypes": ["major"], "enabled": false }
+  ]
+}
+EOF
+out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
+assert_exit "generated-narrowed-exclusion: exits 1" 1 "$code"
+rm -rf "$scratch"
+
+# A later matching rule overrides an earlier one.
+make_generated_tap
+cat >"$scratch/renovate.json" <<'EOF'
+{
+  "packageRules": [
+    { "matchFileNames": ["Formula/gen.rb"], "enabled": false },
+    { "matchFileNames": ["Formula/gen.rb"], "enabled": true }
+  ]
+}
+EOF
+out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
+assert_exit "generated-reenabled: exits 1" 1 "$code"
+rm -rf "$scratch"
 teardown_fake_bin
 
 # --- Case 2c: LD_LIBRARY_PATH extended without a guard ---------------------
