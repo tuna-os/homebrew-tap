@@ -75,7 +75,7 @@ the other platforms and `version` stay old. `renovate.json` therefore disables
 Renovate for `Formula/bluefin-cli.rb`, and `scripts/validate-tap.sh` fails any
 formula carrying the GoReleaser header that `renovate.json` does not disable
 the same way (`matchFileNames` plus `"enabled": false`, with no other `match*`
-key and no later rule that names the file and enables it). Add that rule in the
+or `exclude*` key and no later rule that names the file and enables it). Add that rule in the
 same PR as any new generated formula.
 
 `corral-vm` is published from `tuna-os/corral` by its `release-brew.yml`

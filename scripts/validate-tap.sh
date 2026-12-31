@@ -259,32 +259,107 @@ done < <(find Formula Casks -name "*.rb" -type f -print0)
 # which it would replace with a source tarball. Each generated formula must
 # therefore be disabled for Renovate by a packageRules entry in renovate.json.
 echo "Checking that Renovate cannot edit generated formulae..."
-renovate_rules=""
-if [ -f renovate.json ]; then
-    # Rule objects hold no nested objects, so the innermost {...} groups of the
-    # file with its newlines removed are the rules.
-    renovate_rules="$(tr -d '\n' <renovate.json | grep -oE '\{[^{}]*\}' || true)"
-fi
+
+# Succeed if renovate.json leaves the file disabled. The awk walks the whole
+# JSON, so braces inside strings and nested objects do not split or hide a
+# rule. Only the entries of the top-level packageRules array are rules.
+#   - A rule disables the file if its own matchFileNames lists it, its own
+#     "enabled" is false, and it has no other matcher: every matcher in a rule
+#     must match, so another one narrows the exclusion.
+#   - A later rule overrides an earlier one, so a later rule that names the
+#     file and has "enabled": true at any depth undoes the exclusion.
+# Anything but plain JSON (trailing commas aside), such as a comment or an
+# unquoted key, fails: the check does not pass what it cannot read.
+renovate_disables() {
+    [ -f renovate.json ] || return 1
+    RULE_FILE="$1" awk '
+        function scalar(v, quoted) {
+            if (!in_rule) return
+            if (quoted && v == file) {
+                named = 1
+                if (depth == 4 && type[4] == "[" && key[3] == "matchFileNames") listed = 1
+            }
+            # A "!" entry takes files back out of the rule.
+            if (depth == 4 && key[3] == "matchFileNames" && v ~ /^!/) narrowed = 1
+            if (quoted || type[depth] != "{" || key[depth] != "enabled") return
+            if (v == "true") reenabled = 1
+            if (depth == 3) enabled = v
+        }
+        function object_key(k) {
+            key[depth] = k
+            if (depth == 1 && k == "packageRules" && seen_rules++) bad = 1
+            if (!in_rule || depth != 3) return
+            if (k == "matchFileNames") listed = 0
+            else if (k ~ /^(match|exclude)/ || (k in legacy)) narrowed = 1
+        }
+        function open_group(c) {
+            if (c == "{" && depth == 2 && type[2] == "[" && key[1] == "packageRules") {
+                in_rule = 1
+                named = listed = reenabled = narrowed = 0
+                enabled = ""
+            }
+            type[++depth] = c
+            key[depth] = ""
+            want_key = (c == "{")
+        }
+        function close_group(c) {
+            if (depth == 0 || type[depth] != (c == "}" ? "{" : "[")) { bad = 1; return }
+            if (in_rule && depth == 3) {
+                if (named && reenabled) disabled = 0
+                else if (listed && enabled == "false" && !narrowed) disabled = 1
+                in_rule = 0
+            }
+            if (--depth == 0) closed++
+            want_key = 0
+        }
+        { text = text $0 "\n" }
+        END {
+            file = ENVIRON["RULE_FILE"]
+            # Matcher names from before Renovate added the match prefix; it
+            # still migrates and applies them.
+            split("paths languages baseBranchList managers datasources depTypeList " \
+                "packageNames packagePatterns sourceUrlPrefixes updateTypes", names, " ")
+            for (i in names) legacy[names[i]] = 1
+            n = length(text)
+            for (i = 1; i <= n && !bad; i++) {
+                c = substr(text, i, 1)
+                if (index(" \t\r\n", c)) continue
+                if (c == "{" || c == "[") open_group(c)
+                else if (c == "}" || c == "]") close_group(c)
+                else if (c == ":") want_key = 0
+                else if (c == ",") want_key = (type[depth] == "{")
+                else if (c == "\"") {
+                    s = ""
+                    for (i++; i <= n; i++) {
+                        c = substr(text, i, 1)
+                        if (c == "\"") break
+                        if (c == "\\") {
+                            c = substr(text, ++i, 1)
+                            # \u could spell a key or a file name unseen.
+                            if (c == "u") bad = 1
+                            if (!index("\"\\/", c)) c = "\\" c
+                        }
+                        s = s c
+                    }
+                    if (i > n) bad = 1
+                    else if (want_key) object_key(s)
+                    else scalar(s, 1)
+                } else if (c ~ /[A-Za-z0-9.+-]/ && !want_key) {
+                    s = c
+                    while (substr(text, i + 1, 1) ~ /[A-Za-z0-9.+-]/) s = s substr(text, ++i, 1)
+                    scalar(s, 0)
+                } else bad = 1
+            }
+            exit !(disabled && !bad && depth == 0 && closed == 1)
+        }' renovate.json
+}
 
 while IFS= read -r -d '' file; do
     grep -q 'generated by GoReleaser' "$file" || continue
-    # Every matcher in a rule must match, so the disabling rule may have no
-    # match* key but matchFileNames. A later rule overrides an earlier one, so
-    # a later "enabled": true for the file undoes the exclusion.
-    disabled=0
-    while IFS= read -r rule; do
-        [[ $rule == *"\"$file\""* && $rule == *'"matchFileNames"'* ]] || continue
-        if grep -qE '"enabled"[[:space:]]*:[[:space:]]*true' <<<"$rule"; then
-            disabled=0
-        elif grep -qE '"enabled"[[:space:]]*:[[:space:]]*false' <<<"$rule" &&
-            ! grep -oE '"match[A-Za-z]*"[[:space:]]*:' <<<"$rule" | grep -qv '"matchFileNames"'; then
-            disabled=1
-        fi
-    done <<<"$renovate_rules"
-    if [ "$disabled" -eq 1 ]; then
+    if renovate_disables "$file"; then
         echo "  ok: $file"
     else
-        fail "$file: generated by GoReleaser but not disabled for Renovate; add a renovate.json packageRules entry with \"matchFileNames\": [\"$file\"] and \"enabled\": false, no other match* key, and no later rule that enables it"
+        fail "$file: generated by GoReleaser but not disabled for Renovate; add a renovate.json packageRules entry with \"matchFileNames\": [\"$file\"] and \"enabled\": false, no other match* or exclude* key, and no later rule that enables it (renovate.json must be plain JSON)"
     fi
 done < <(find Formula -name "*.rb" -type f -print0)
 

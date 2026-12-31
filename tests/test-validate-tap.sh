@@ -275,6 +275,50 @@ EOF
 out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
 assert_exit "generated-reenabled: exits 1" 1 "$code"
 rm -rf "$scratch"
+
+# run_rules NAME EXPECTED JSON: validate the generated tap with JSON as
+# renovate.json.
+run_rules() {
+    make_generated_tap
+    printf '%s\n' "$3" >"$scratch/renovate.json"
+    out="$(cd "$scratch" && PATH="$fake_bin_dir:$PATH" bash "$SCRIPT" 2>&1)"; code=$?
+    assert_exit "$1: exits $2" "$2" "$code"
+    rm -rf "$scratch"
+}
+
+off='{ "matchFileNames": ["Formula/gen.rb"], "enabled": false }'
+on='"matchFileNames": ["Formula/gen.rb"], "enabled": true'
+
+# A later rule counts whatever its shape: braces in strings, nested objects.
+run_rules reenabled-template 1 "{\"packageRules\": [$off, {$on, \"commitMessageTopic\": \"{{depName}}\"}]}"
+run_rules reenabled-nested 1 "{\"packageRules\": [$off, {$on, \"major\": {\"automerge\": false}}]}"
+run_rules reenabled-braced-description 1 "{\"packageRules\": [$off, {\"matchFileNames\": [\"Formula/gen.rb\"], \"description\": \"undo {x}\", \"enabled\": true}]}"
+run_rules reenabled-nested-enabled 1 "{\"packageRules\": [$off, {\"matchFileNames\": [\"Formula/gen.rb\"], \"major\": {\"enabled\": true}}]}"
+run_rules reenabled-legacy-paths 1 "{\"packageRules\": [$off, {\"matchPaths\": [\"Formula/gen.rb\"], \"enabled\": true}]}"
+
+# exclude* keys and Renovate's old matcher names narrow a rule too.
+for key in excludeDepNames excludePackageNames excludePackagePatterns \
+    paths languages baseBranchList managers datasources depTypeList \
+    packageNames packagePatterns sourceUrlPrefixes updateTypes; do
+    run_rules "narrowed-by-$key" 1 "{\"packageRules\": [{\"matchFileNames\": [\"Formula/gen.rb\"], \"$key\": [\"x\"], \"enabled\": false}]}"
+done
+
+run_rules narrowed-by-negated-file-name 1 '{"packageRules": [{"matchFileNames": ["Formula/gen.rb", "!Formula/**"], "enabled": false}]}'
+
+# Only a packageRules entry's own keys disable the file.
+run_rules disabled-nested-only 1 '{"packageRules": [{"matchFileNames": ["Formula/gen.rb"], "major": {"enabled": false}}]}'
+run_rules file-named-outside-matcher 1 '{"packageRules": [{"matchFileNames": ["Formula/other.rb"], "description": "Formula/gen.rb", "enabled": false}]}'
+run_rules rule-outside-package-rules 1 "{\"vulnerabilityAlerts\": $off}"
+run_rules package-rules-repeated 1 "{\"packageRules\": [$off], \"packageRules\": []}"
+
+# What the check cannot read, it does not pass.
+run_rules renovate-json-comment 1 "{\"packageRules\": [$off /* {$on} */]}"
+run_rules renovate-json-unquoted-key 1 "{\"packageRules\": [$off, {matchFileNames: [\"Formula/gen.rb\"], enabled: true}]}"
+run_rules renovate-json-truncated 1 "{\"packageRules\": [$off"
+
+# Braces, quotes and nesting do not hide a sound exclusion.
+run_rules excluded-complex-rule 0 '{"packageRules": [{"matchFileNames": ["Formula/gen.rb"], "description": "a \"{quoted}\" } note", "major": {"automerge": false}, "enabled": false}]}'
+run_rules excluded-after-enable 0 "{\"packageRules\": [{$on}, $off]}"
 teardown_fake_bin
 
 # --- Case 2c: LD_LIBRARY_PATH extended without a guard ---------------------
