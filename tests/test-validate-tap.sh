@@ -724,6 +724,48 @@ for good in 'version "1.2.3"' "version '1.2.3'" 'version("1.2.3")' 'version "1.2
     assert_exit "safe version ($good): exits 0" 0 "$code"
 done
 
+# Every other use of the word is refused, wherever it stands: a list of the
+# places a call can start always misses one.
+T="\"$TRAVERSAL\""
+for bad in "version=$T" "version, _ = $T" "version ||= $T" "version+=$T" "_, version = $T" \
+    "x, version=$T" "@version = $T" "on_linux { |x| version $T }" "on_linux do |x| version $T end" \
+    "begin version $T; end" "x = version $T" "arch = 1 && version($T)" "true ? version($T) : 0" \
+    "send(:version, $T)" "public_send :version, $T" "send(\"version\", $T)" "def version; $T; end" \
+    "url \"x\", version: $T" 'version "1" unless version "x/." + "./y"' \
+    'version "1" unless version "%2e%2e/%2e%2e/evil"' 'version "1" if version("%2e%2e/%2e%2e/evil")' \
+    'version "1" if x' 'version "1" end' "version.concat($T)" "version << $T" "version.replace $T" \
+    "v = version" "\"#{version $T}\"" "x = \"#{version %q(../..)}\"" \
+    "puts --version $T" 'version "1" #{version %q(../..)}' 'version.dots_to_slashes' \
+    'system "x", "y version=1"' \
+    'x = version.to_s' 'version.to_s << "/.."' 'version.to_s.concat("/..")' 'assert_match version.to_s << "/..", "x"' \
+    'f("(", version ")/../x")'; do
+    expect_reject "version used unsafely ($bad)" ":2: $BAD_VERSION" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done
+
+# A use further down is reported on its own line.
+while IFS='|' read -r line bad; do
+    bad="$(printf '%b' "$bad")"
+    expect_reject "version used unsafely ($bad)" ":$line: $BAD_VERSION" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done <<'EOF'
+3|x = "\n#{version %q(../..)}"
+3|version "1"\n  .concat("/../..")
+5|version "1"\n\n  # c\n  &.concat("/../..")
+EOF
+
+for good in 'desc "A version manager"' 'assert_match(version.to_s, shell_output("#{bin}/foo --version"))' 'assert_match "v#{version}", shell_output("#{bin}/foo version")' \
+    'assert_match version.to_s, shell_output("#{bin}/foo --version")' \
+    'ldflags = "-s -X github.com/tuna-os/foo/cmd.version=v#{version}"' 'version_scheme 1' \
+    'version "1.2.3" unless Hardware::CPU.arm?'; do
+    run_fixture "  $good
+  $VERSION_URL
+  $GOOD_SHA"
+    assert_exit "harmless version use ($good): exits 0" 0 "$code"
+done
+
 # Only the version is checked, so only the version may be interpolated.
 # shellcheck disable=SC2016
 run_fixture '  url "https://github.com/tuna-os/foo/releases/download/v#{version.major}/foo-#{version.csv.first}.tar.gz"

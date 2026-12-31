@@ -49,7 +49,7 @@ CALL_RE="^[^A-Za-z0-9_]?([a-z_]+)[[:space:](]*[\"'](.*)\$"
 # Release assets (or their directory, for a bottle root_url), tag archives and
 # the release feed a livecheck polls all need write access to the repository.
 # Only the version may be interpolated: its value is checked below.
-SEGMENT_RE='([A-Za-z0-9._+~-]|#\{version(\.[a-z_]+)*\})+'
+SEGMENT_RE='([A-Za-z0-9._+~-]|#\{version(\.[a-z0-9_]+)*\})+'
 REPO_RE="^${ALLOWED_URL_PREFIX}[A-Za-z0-9._-]+(\\.git)?\$"
 PUBLISHED_RE="^${ALLOWED_URL_PREFIX}[A-Za-z0-9._-]+/(releases/download/${SEGMENT_RE}(/${SEGMENT_RE})?"
 PUBLISHED_RE+="|archive/refs/tags/${SEGMENT_RE}\\.(tar\\.gz|zip)|releases\\.atom)\$"
@@ -57,18 +57,51 @@ DOT_SEGMENT_RE='/\.{1,2}(/|$)|%2[Ee]'
 download_status=0
 
 # A url that interpolates the version is only as safe as its value: "../" there
-# leaves the org while the url text still looks right. So every version
-# statement must be a plain literal of safe characters (or :latest), with
-# nothing appended to it. A statement is cut at ; or }, so a string holding one
-# of those has no closing quote and fails.
-# The { of an interpolation, "#{version}", does not start a statement.
-VERSION_START_RE='(^|;|(^|[^#])\{|[[:space:]](do|then|else))[[:space:]]*((self|stable|head)&?\.)?version'
-# The match stops before ; or }, which then starts the next statement.
-VERSION_STATEMENT_RE="${VERSION_START_RE}([(\"'%]|[[:space:]]+[^[:space:];}])[^;}]*"
-SAFE_VERSION="[A-Za-z0-9._+,~-]+"
+# leaves the org while the url text still looks right. Ruby can set it from too
+# many places to list, so it is the other way round: the forms below are removed
+# from a copy of the file, and any "version" left over fails.
+#
+# The one way to set it: a line of its own holding a literal with no two dots
+# in a row, or :latest, optionally under a platform condition.
+SAFE_CHARS='[A-Za-z0-9_+,~-]+'
+SAFE_VERSION="(\\.|(\\.?${SAFE_CHARS})+\\.?)"
 SAFE_VERSION_ARG="(\"${SAFE_VERSION}\"|'${SAFE_VERSION}'|:latest)"
-SAFE_VERSION_RE="${VERSION_START_RE}([[:space:]]*\\([[:space:]]*${SAFE_VERSION_ARG}[[:space:]]*\\)"
-SAFE_VERSION_RE+="|[[:space:]]*${SAFE_VERSION_ARG})[[:space:]]*(\$|#|(if|unless|end)([[:space:]]|\$))"
+PLATFORM_RE='(OS\.(mac|linux)|Hardware::CPU\.(arm|intel))\?'
+SET_RE="^[[:space:]]*version([[:space:]]*\\([[:space:]]*${SAFE_VERSION_ARG}[[:space:]]*\\)|[[:space:]]*${SAFE_VERSION_ARG})"
+SET_RE+="([[:space:]]+(if|unless)[[:space:]]+${PLATFORM_RE})?[[:space:]]*(#([^{].*)?)?\$"
+# Accessors an interpolation may read: none can add a slash or a dot.
+ACCESSOR_RE='\.(major_minor_patch|major_minor|major|minor|patch|before_comma|after_comma|csv|first|last|second|third|to_s|no_dots)'
+
+# Prints <line>:<text> for each line that uses "version" any other way.
+unsafe_version_lines() {
+    local number
+    while IFS= read -r number; do
+        printf '%s:%s\n' "$number" "$(sed -n "${number}p" "$1")"
+    done < <(
+        # Whole-line comments are blanked, but not a "#{" line: inside a
+        # multi-line string that is code. In order: the statement above,
+        # interpolated reads, a test's assert_match version.to_s (elsewhere
+        # to_s can hand out the stored string, to be changed in place), a
+        # shell_output command ending in --version or " version", a Go -X
+        # ldflag, a plain text field.
+        sed -E \
+            -e 's/^[[:space:]]*#([^{].*)?$//' \
+            -e "s/${SET_RE}/@set/" \
+            -e "s/#\\{version(${ACCESSOR_RE})*\\}/@/g" \
+            -e 's/#\{bin\}/@/g' \
+            -e 's/(assert_match[[:space:](]+)version\.to_s,/\1@,/g' \
+            -e "s/shell_output\\(\"[^\"'\\\\#{}]*[ /-]version\"\\)/@/g" \
+            -e 's#(-X [A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+\.)version=#\1@=#g' \
+            -e 's/^[[:space:]]*(desc|name|homepage|license)[[:space:]]+"([^"\\#]|#[^{"\\])*"[[:space:]]*$//' \
+            "$1" |
+            awk '
+                # A leading .method continues the statement before it.
+                /^@set$/ { set = 1; next }
+                /^[[:space:]]*$/ { next }
+                (set && /^[[:space:]]*&?\./) || /(^|[^A-Za-z0-9_])version([^A-Za-z0-9_]|$)/ { print NR }
+                { set = 0 }'
+    )
+}
 
 # Where a sha256 statement can start: at the start of a line or after ; or {.
 SHA256_START_RE='(^|[;{])[[:space:]]*sha256'
@@ -128,11 +161,8 @@ while IFS= read -r -d '' file; do
     done < <(grep -noE "$URL_RE" <<<"$code" || true)
 
     while IFS= read -r entry; do
-        statement="${entry#*:}"
-        if ! [[ "$statement" =~ $SAFE_VERSION_RE ]] || [[ "$statement" == *..* ]]; then
-            fail "$file:${entry%%:*}: version must be a plain literal of [A-Za-z0-9._+,~-] without two dots in a row: $statement"
-        fi
-    done < <(grep -noE "$VERSION_STATEMENT_RE" <<<"$code" || true)
+        fail "$file:${entry%%:*}: version must be a plain literal of [A-Za-z0-9._+,~-] without two dots in a row, on a line of its own, and otherwise only read: ${entry#*:}"
+    done < <(unsafe_version_lines "$file")
 
     # sha256 :no_check turns off download verification entirely.
     while IFS= read -r entry; do
