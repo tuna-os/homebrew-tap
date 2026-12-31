@@ -18,6 +18,10 @@ ruby; without it only the per-file totals are compared. With ruby, every string
 an `if` block). It never downloads anything, so a 404 URL
 inside the org or a wrong-but-well-formed `sha256` still passes it.
 
+A URL may interpolate only `version` and its accessors. Each `version` statement
+must be `:latest` or one plain literal of `[A-Za-z0-9._+,~-]` without `..`, so
+that a version bump cannot move a download out of the org.
+
 Since [#81](https://github.com/tuna-os/homebrew-tap/pull/81), `ci.yml` also
 has `test-formula` and `test-cask` jobs: `brew audit`, then a Linux install of
 `corral-vm` (with `brew test`) and of the `tavern` cask (launched under Xvfb).

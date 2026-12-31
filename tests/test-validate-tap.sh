@@ -693,6 +693,40 @@ expect_reject "bad bottle digest after a # inside a string" ":6: $BAD_DIGEST_MSG
     root_url \"https://github.com/tuna-os/foo/releases/download/v1\"
     sha256 cellar: \"/opt/#{HOMEBREW_PREFIX}\", sonoma: \"zzz\" # it's
   end"
+# A url interpolates the version, so a "../" in the version line repoints the
+# download without touching the url (#175).
+# shellcheck disable=SC2016
+VERSION_URL='url "https://github.com/tuna-os/foo/releases/download/v#{version}/foo.tar.gz"'
+BAD_VERSION="version must be a plain literal"
+TRAVERSAL='1/../../../../../evil-org/x/releases/download/v1'
+for bad in "version \"$TRAVERSAL\"" "version '$TRAVERSAL'" \
+    "version(\"$TRAVERSAL\")" "version ('$TRAVERSAL')" "version\"$TRAVERSAL\"" \
+    'version ".."' 'version "1..2"' 'version "%2e%2e"' 'version "1/2"' 'version "1;/.."' \
+    'version "1#{x}"' 'version "1" + "/.."' 'version "1" "/.."' 'version("1") + "/.."' \
+    'version %q(../..)' 'version DIR' $'version(\n    "../..")' \
+    'self.version "../.."' 'version "1"; version "../.."' 'on_linux { version "../.." }'; do
+    expect_reject "unsafe version ($bad)" ":2: $BAD_VERSION" "  $bad
+  $VERSION_URL
+  $GOOD_SHA"
+done
+
+for good in 'version "1.2.3"' "version '1.2.3'" 'version("1.2.3")' 'version "1.2,45+a~b_c-d"' \
+    'version :latest' 'version "1.2.3" # it'\''s pinned' 'version "1.2.3" if OS.mac?'; do
+    run_fixture "  $good
+  $VERSION_URL
+  $GOOD_SHA"
+    assert_exit "safe version ($good): exits 0" 0 "$code"
+done
+
+# Only the version is checked, so only the version may be interpolated.
+# shellcheck disable=SC2016
+run_fixture '  url "https://github.com/tuna-os/foo/releases/download/v#{version.major}/foo-#{version.csv.first}.tar.gz"
+  '"$GOOD_SHA"
+assert_exit "version accessors in url: exits 0" 0 "$code"
+# shellcheck disable=SC2016
+expect_reject "other name in url" ":2: $UNPUBLISHED" '  url "https://github.com/tuna-os/foo/releases/download/#{tag}/foo.tar.gz"
+  '"$GOOD_SHA"
+
 # --- Case 6: url and sha256 are paired per block ----------------------------
 # Only the Ripper checker can do this; without ruby the script compares the
 # file-wide totals.

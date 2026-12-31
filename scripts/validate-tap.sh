@@ -48,12 +48,27 @@ CALL_RE="^[^A-Za-z0-9_]?([a-z_]+)[[:space:](]*[\"'](.*)\$"
 # commits under it (/archive/<commit>, /raw/<commit>, /archive/refs/pull/<n>).
 # Release assets (or their directory, for a bottle root_url), tag archives and
 # the release feed a livecheck polls all need write access to the repository.
-SEGMENT_RE='([A-Za-z0-9._+~-]|#\{[a-z_.]+\})+'
+# Only the version may be interpolated: its value is checked below.
+SEGMENT_RE='([A-Za-z0-9._+~-]|#\{version(\.[a-z_]+)*\})+'
 REPO_RE="^${ALLOWED_URL_PREFIX}[A-Za-z0-9._-]+(\\.git)?\$"
 PUBLISHED_RE="^${ALLOWED_URL_PREFIX}[A-Za-z0-9._-]+/(releases/download/${SEGMENT_RE}(/${SEGMENT_RE})?"
 PUBLISHED_RE+="|archive/refs/tags/${SEGMENT_RE}\\.(tar\\.gz|zip)|releases\\.atom)\$"
 DOT_SEGMENT_RE='/\.{1,2}(/|$)|%2[Ee]'
 download_status=0
+
+# A url that interpolates the version is only as safe as its value: "../" there
+# leaves the org while the url text still looks right. So every version
+# statement must be a plain literal of safe characters (or :latest), with
+# nothing appended to it. A statement is cut at ; or }, so a string holding one
+# of those has no closing quote and fails.
+# The { of an interpolation, "#{version}", does not start a statement.
+VERSION_START_RE='(^|;|(^|[^#])\{|[[:space:]](do|then|else))[[:space:]]*((self|stable|head)&?\.)?version'
+# The match stops before ; or }, which then starts the next statement.
+VERSION_STATEMENT_RE="${VERSION_START_RE}([(\"'%]|[[:space:]]+[^[:space:];}])[^;}]*"
+SAFE_VERSION="[A-Za-z0-9._+,~-]+"
+SAFE_VERSION_ARG="(\"${SAFE_VERSION}\"|'${SAFE_VERSION}'|:latest)"
+SAFE_VERSION_RE="${VERSION_START_RE}([[:space:]]*\\([[:space:]]*${SAFE_VERSION_ARG}[[:space:]]*\\)"
+SAFE_VERSION_RE+="|[[:space:]]*${SAFE_VERSION_ARG})[[:space:]]*(\$|#|(if|unless|end)([[:space:]]|\$))"
 
 # Where a sha256 statement can start: at the start of a line or after ; or {.
 SHA256_START_RE='(^|[;{])[[:space:]]*sha256'
@@ -111,6 +126,13 @@ while IFS= read -r -d '' file; do
             fail "$file:$line_number: download URL is not a release asset or tag archive: $url"
         fi
     done < <(grep -noE "$URL_RE" <<<"$code" || true)
+
+    while IFS= read -r entry; do
+        statement="${entry#*:}"
+        if ! [[ "$statement" =~ $SAFE_VERSION_RE ]] || [[ "$statement" == *..* ]]; then
+            fail "$file:${entry%%:*}: version must be a plain literal of [A-Za-z0-9._+,~-] without two dots in a row: $statement"
+        fi
+    done < <(grep -noE "$VERSION_STATEMENT_RE" <<<"$code" || true)
 
     # sha256 :no_check turns off download verification entirely.
     while IFS= read -r entry; do
