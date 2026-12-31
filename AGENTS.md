@@ -35,9 +35,10 @@ arbitrary Ruby in a formula or cask: it does not catch code that builds a name o
 code at run time, and code review is the control for that.
 `scripts/check-eval.rb` also refuses `eval`, `instance_eval`, `class_eval`,
 `module_eval`, `instance_exec`, `class_exec`, `module_exec`, `send`, `__send__`
-and `public_send` as a method or symbol name, with or without a receiver. It
-needs ruby with Ripper, and is skipped without it. It does not close every route
-to running code.
+and `public_send` as a method or symbol name (quoted, percent-literal and label
+forms too), with or without a receiver, and any symbol written with a backslash.
+It needs ruby with Ripper, and is skipped without it. It does not close every
+route to running code.
 
 Since [#81](https://github.com/tuna-os/homebrew-tap/pull/81), `ci.yml` also
 has `test-formula` and `test-cask` jobs: `brew audit`, then a Linux install of

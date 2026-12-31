@@ -1209,17 +1209,30 @@ else
   self.$name payload"
     done
     for bad in 'x = "#{eval(payload)}"' 'x&.send(:y)' 'Kernel::eval payload' \
-        '[x].map(&:instance_eval)' 'method(:eval).call(payload)'; do
+        '[x].map(&:instance_eval)' 'method(:eval).call(payload)' \
+        'x.map(&:"instance_eval")' 'method(:"eval").call(payload)' \
+        "x = :'send'" 'method(%s[eval]).call(payload)' 'x = %s(eval)' \
+        'x = %i[send eval]' 'x = %I[a#{b} send]' $'x = %i[send\n  x]' \
+        'x = {"send": 1}' "x = {'eval': 1}" 'x = {eval: 1}'; do
         expect_reject "eval-style call ($bad)" ":4: " "  $GOOD_URL
   $GOOD_SHA
   $bad"
         assert_contains "eval-style call ($bad): names the rule" "$EVAL_CALL" "$out"
     done
 
+    # An escape can spell any name, so a symbol may not hold one.
+    for bad in 'x = :"\x73end"' 'x = %s(ev\al)' 'x = %I[\u0073end]' 'x = {"sen\x64": 1}'; do
+        expect_reject "escaped symbol ($bad)" ":4: escaped symbol names are not allowed" "  $GOOD_URL
+  $GOOD_SHA
+  $bad"
+    done
+
     # Comments, plain text and define_method are not calls of these.
     for good in '# eval and send are refused' 'x = 1 # instance_eval' \
         $'x = 1\n=begin\neval x\n=end' 'desc "Send files, eval nothing"' "x = 'send(:y)'" \
         $'x = <<~EOS\n    class_eval\n  EOS' 'sender = evaluate(resend)' \
+        'x = %w[send eval]' 'x = %i[sender]' 'x = :"resend"' 'x = :"a#{b}send"' \
+        "x = :\"a#{'send'}\"" 'x = %I[#{"eval"}]' 'x = {"sender": "send"}' \
         'define_method(:install) do
     bin.install "foo"
   end'; do
