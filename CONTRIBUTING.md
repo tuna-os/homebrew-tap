@@ -21,7 +21,8 @@ Never post account credentials or API keys in issues or pull requests.
 - `Casks/` contains packaged application casks.
 - `scripts/validate-tap.sh` checks every formula and cask. It checks the Ruby
   syntax, the download URLs, and the `sha256` digests. It needs `ruby` to pass
-  a file that mentions `version`.
+  a file that mentions `version`. With `ruby`, it also refuses `eval`, `send`
+  and similar calls (`scripts/check-eval.rb`).
 - `tests/test-validate-tap.sh` is the regression suite for the validation
   script.
 - `tests/test-auto-qa-tuner.mjs` tests `scripts/auto-qa-tuner.mjs`.

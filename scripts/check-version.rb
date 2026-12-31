@@ -3,10 +3,13 @@
 # Usage: ruby check-version.rb FILE
 #
 # A url may interpolate version, so its value decides what gets downloaded.
-# Ruby can set or change it from too many places to list, so it is the other
-# way round: every "version" outside comments fails unless the syntax tree
-# shows it in one of the forms allowed below. The names those forms rely on may
-# not be redefined.
+# This is a lint against unsafe version values, not a sandbox for arbitrary
+# Ruby: code that builds a name or code at run time can get past it, and code
+# review is the control for that.
+# Ruby can set or change version from too many places to list, so it is the
+# other way round: a "version" the lexer finds outside comments fails unless
+# the syntax tree shows it in one of the forms allowed below. The names those
+# forms rely on may not be redefined.
 # Prints one line per failure, then a completion marker that validate-tap.sh
 # requires.
 

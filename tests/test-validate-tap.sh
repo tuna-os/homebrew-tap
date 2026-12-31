@@ -1193,6 +1193,56 @@ don't
   def ("
 fi
 
+# Eval-style calls run code that no static check reads, so they are refused
+# outright, with or without a receiver.
+EVAL_CALL="calls are not allowed"
+if [ -z "$REAL_RUBY" ]; then
+    echo "  skip: eval-style call cases (no real ruby with ripper on PATH)"
+else
+    for name in eval instance_eval class_eval module_eval instance_exec \
+        class_exec module_exec send __send__ public_send; do
+        expect_reject "$name without a receiver" ":4: $name $EVAL_CALL" "  $GOOD_URL
+  $GOOD_SHA
+  $name(payload)"
+        expect_reject "$name with a receiver" ":4: $name $EVAL_CALL" "  $GOOD_URL
+  $GOOD_SHA
+  self.$name payload"
+    done
+    for bad in 'x = "#{eval(payload)}"' 'x&.send(:y)' 'Kernel::eval payload' \
+        '[x].map(&:instance_eval)' 'method(:eval).call(payload)' \
+        'x.map(&:"instance_eval")' 'method(:"eval").call(payload)' \
+        "x = :'send'" 'method(%s[eval]).call(payload)' 'x = %s(eval)' \
+        'x = %i[send eval]' 'x = %I[a#{b} send]' $'x = %i[send\n  x]' \
+        'x = {"send": 1}' "x = {'eval': 1}" 'x = {eval: 1}'; do
+        expect_reject "eval-style call ($bad)" ":4: " "  $GOOD_URL
+  $GOOD_SHA
+  $bad"
+        assert_contains "eval-style call ($bad): names the rule" "$EVAL_CALL" "$out"
+    done
+
+    # An escape can spell any name, so a symbol may not hold one.
+    for bad in 'x = :"\x73end"' 'x = %s(ev\al)' 'x = %I[\u0073end]' 'x = {"sen\x64": 1}'; do
+        expect_reject "escaped symbol ($bad)" ":4: escaped symbol names are not allowed" "  $GOOD_URL
+  $GOOD_SHA
+  $bad"
+    done
+
+    # Comments, plain text and define_method are not calls of these.
+    for good in '# eval and send are refused' 'x = 1 # instance_eval' \
+        $'x = 1\n=begin\neval x\n=end' 'desc "Send files, eval nothing"' "x = 'send(:y)'" \
+        $'x = <<~EOS\n    class_eval\n  EOS' 'sender = evaluate(resend)' \
+        'x = %w[send eval]' 'x = %i[sender]' 'x = :"resend"' 'x = :"a#{b}send"' \
+        "x = :\"a#{'send'}\"" 'x = %I[#{"eval"}]' 'x = {"sender": "send"}' \
+        'define_method(:install) do
+    bin.install "foo"
+  end'; do
+        run_fixture "  $GOOD_URL
+  $GOOD_SHA
+  $good"
+        assert_exit "no eval-style call ($good): exits 0" 0 "$code"
+    done
+fi
+
 # A checker that dies or prints nothing must not read as a pass.
 cat >"$fake_bin_dir/ruby" <<'EOF2'
 #!/usr/bin/env bash

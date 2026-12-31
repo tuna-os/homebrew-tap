@@ -28,9 +28,17 @@ checker lists (mostly `#{version}` reads), so a new form has to be added there
 with a test. That includes prose: `desc`, `name`, `homepage` and `license` may
 not contain the word. A file may not redefine a name the checker relies on
 (Homebrew's block methods, the version accessors, `assert_match`,
-`shell_output`), or name one as a whole string or symbol. Without ruby, any file that mentions `version` fails. This
-does not catch code that builds a method name or code at run time
-(`send("ver" + "sion", …)`).
+`shell_output`), or name one as a whole string or symbol. Without ruby, any file that mentions `version` fails.
+
+The version check is a lint against unsafe `version` values, not a sandbox for
+arbitrary Ruby in a formula or cask: it does not catch code that builds a name or
+code at run time, and code review is the control for that.
+`scripts/check-eval.rb` also refuses `eval`, `instance_eval`, `class_eval`,
+`module_eval`, `instance_exec`, `class_exec`, `module_exec`, `send`, `__send__`
+and `public_send` as a method or symbol name (quoted, percent-literal and label
+forms too), with or without a receiver, and any symbol written with a backslash.
+It needs ruby with Ripper, and is skipped without it. It does not close every
+route to running code.
 
 Since [#81](https://github.com/tuna-os/homebrew-tap/pull/81), `ci.yml` also
 has `test-formula` and `test-cask` jobs: `brew audit`, then a Linux install of
