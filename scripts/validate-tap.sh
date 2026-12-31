@@ -71,11 +71,12 @@ script_dir="${BASH_SOURCE[0]%/*}"
 [ "$script_dir" != "${BASH_SOURCE[0]}" ] || script_dir="."
 PAIR_CHECKER="$script_dir/pair-downloads.rb"
 VERSION_CHECKER="$script_dir/check-version.rb"
+EVAL_CHECKER="$script_dir/check-eval.rb"
 pair_with_ruby=0
 if command -v ruby >/dev/null 2>&1 && ruby -e 'require "ripper"' >/dev/null 2>&1; then
     pair_with_ruby=1
 else
-    echo "WARNING: no ruby with ripper; comparing url and sha256 totals per file, not per block." >&2
+    echo "WARNING: no ruby with ripper; comparing url and sha256 totals per file, not per block, and not checking for eval-style calls." >&2
 fi
 
 # ruby_check SCRIPT MARKER FILE NAME: each line the script prints before its
@@ -140,6 +141,12 @@ while IFS= read -r -d '' file; do
         ruby_check "$VERSION_CHECKER" "check-version: done" "$file" "version check"
     elif grep -qw version "$file"; then
         fail "$file: checking how version is used needs ruby with ripper"
+    fi
+
+    # eval, send and the like run code the checks here cannot read. Telling a
+    # call from a comment or string takes Ripper; CI has it.
+    if [ "$pair_with_ruby" -eq 1 ]; then
+        ruby_check "$EVAL_CHECKER" "check-eval: done" "$file" "eval-style call check"
     fi
 
     # sha256 :no_check turns off download verification entirely.
