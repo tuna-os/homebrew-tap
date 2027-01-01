@@ -16,8 +16,11 @@ installable and stays installable, not by the number of formula files added.
   `bluefin-cli`, `release-brew.yml` for `corral-vm`, and
   `update-homebrew-tap.yml` for `tavern` (it moves from direct pushes to a
   `tavern-cask-<version>` branch, for which this tap opens the PR, once the
-  Tavern follow-up lands). Renovate is disabled for
-  GoReleaser-generated `Formula/bluefin-cli.rb` (`renovate.json`).
+  Tavern follow-up lands). `bootc-migrate` has no upstream tap publisher yet;
+  it is maintained manually here. Renovate is disabled for the
+  GoReleaser-generated `Formula/bluefin-cli.rb` and for
+  `Formula/bootc-migrate.rb` (whose x86_64 and aarch64 `url`/`sha256` blocks
+  Renovate would corrupt by rewriting only the first) in `renovate.json`.
 - **Pre-merge and install smoke-test contract:** `scripts/validate-tap.sh`
   enforces per-file Ruby syntax, `https://github.com/tuna-os/` download URLs,
   and pinned SHA-256 digests. In `.github/workflows/ci.yml`, `Test formulas`
@@ -41,6 +44,7 @@ installable and stays installable, not by the number of formula files added.
 | Package | Tap has | Upstream latest | Authoritative source & publisher | Owner | Validation & current gaps |
 | --- | --- | --- | --- | --- | --- |
 | `bluefin-cli` | `Formula/bluefin-cli.rb` at v0.15.22 (admitted) | not rechecked | GitHub Releases; automated by GoReleaser `brews` in `tuna-os/bluefin-cli` (Renovate disabled) | `@hanthor` | `validate-tap.sh`, `brew fetch` for all platforms, Linux `brew install` + `brew test` (`ci.yml`); no macOS install check; direct pushes bypass pre-merge CI ([#92](https://github.com/tuna-os/homebrew-tap/issues/92)) |
+| `bootc-migrate` | `Formula/bootc-migrate.rb` at v0.7.0 (admitted) | v0.7.0 (`bootc-migrate-v0.7.0`, checked 2027-01-01) | GitHub Releases; maintained manually in this tap, upstream publisher not added (Renovate disabled for two architecture `url`/`sha256` blocks) | `@hanthor` | `validate-tap.sh`, `brew audit`, `brew fetch --os=all --arch=all`, Linux `brew install` + `brew test` (`ci.yml`); Linux-only, no macOS assets/check |
 | `corral-vm` | Version in the `url` of [`Formula/corral-vm.rb`](Formula/corral-vm.rb) | not rechecked | GitHub Releases / tags; `release-brew.yml` in `tuna-os/corral` (PR rights pending) | `@hanthor` | `validate-tap.sh`, `brew audit`, Linux `brew install` + `brew test` (`ci.yml`); no macOS check |
 | `tavern` | `Casks/tavern.rb` at v0.1.65 (pinned) | v0.1.70 or later (bumped here 2026-12-14 in d86a1b9; not rechecked) | GitHub Releases; automated by `update-homebrew-tap.yml` in `tuna-os/Tavern` (version + checksums; pushes directly until it switches to a `tavern-cask-<version>` branch plus PR) | `@hanthor` | `validate-tap.sh`, `brew audit`, Linux Xvfb launch (`ci.yml`); v0.1.66 and later reported to segfault ([#100](https://github.com/tuna-os/homebrew-tap/issues/100), [#108](https://github.com/tuna-os/homebrew-tap/issues/108)), reverted to v0.1.65 in 4356e4a ([#132](https://github.com/tuna-os/homebrew-tap/pull/132)); no macOS check |
 
@@ -140,7 +144,7 @@ no entry is behind its upstream release without a visible exception.
   assigned to `@hanthor` when lag exceeds 48 hours without an open PR or
   exception.
 - [ ] Exercise periodic install smoke tests on the operating systems advertised
-  by each entry (`ci.yml` already installs `bluefin-cli` on Linux; macOS and a
+  by each entry (`ci.yml` already installs `bluefin-cli` and `bootc-migrate` on Linux; macOS and a
   schedule remain open); syntax-only validation is not an install signal.
 - [ ] Record the release-to-tap delay and smoke-test result in pull requests.
 
@@ -165,7 +169,7 @@ of allowing them to become silent, stale installation paths.
 
 | Measure | Target |
 | --- | --- |
-| Eligible release to tap update or exception | 48 hours or less, best effort (versions as of the `Formula/` and `Casks/` files in this commit, upstream not rechecked: `bluefin-cli` at v0.15.22; `tavern` pinned to v0.1.65 since 2026-12-19, visible exception #100; `corral-vm` at the tag in the `url` of `Formula/corral-vm.rb`) |
-| Supported entries with a named owner | 100% (`@hanthor` owns all 3 entries) |
-| Scheduled install checks passing | 100% (pre-merge Linux checks exist for `corral-vm`, `bluefin-cli` and `tavern`; scheduled checks and macOS checks remain open) |
+| Eligible release to tap update or exception | 48 hours or less, best effort (versions as of the `Formula/` and `Casks/` files in this commit, upstream not rechecked except `bootc-migrate` v0.7.0 checked 2027-01-01: `bluefin-cli` at v0.15.22; `tavern` pinned to v0.1.65 since 2026-12-19, visible exception #100; `corral-vm` at the tag in the `url` of `Formula/corral-vm.rb`; `bootc-migrate` at v0.7.0, manual sync, no publisher yet) |
+| Supported entries with a named owner | 100% (`@hanthor` owns all 4 entries) |
+| Scheduled install checks passing | 100% (pre-merge Linux checks exist for `corral-vm`, `bluefin-cli`, `bootc-migrate` and `tavern`; scheduled checks and macOS checks remain open) |
 | Advertised pending entries without an owner/tracker | 0 |

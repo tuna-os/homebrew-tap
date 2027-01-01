@@ -119,12 +119,12 @@ jobs:
       - name: Trust this checkout
         run: brew trust tuna-os/tap
       - name: Audit formulas
-        run: brew audit --strict --online corral-vm
+        run: brew audit --strict --online corral-vm bootc-migrate
       # brew fetch verifies each download against its pinned sha256. --os/--arch
       # all evaluates every on_macos/on_linux branch, so a wrong digest for a
       # platform CI never installs on still fails here.
       - name: Fetch every platform's download and verify its digest
-        run: brew fetch --force --os=all --arch=all corral-vm bluefin-cli
+        run: brew fetch --force --os=all --arch=all corral-vm bluefin-cli bootc-migrate
       - name: Install corral-vm and run its test block
         run: |
           brew install --build-from-source corral-vm
@@ -133,6 +133,10 @@ jobs:
         run: |
           brew install bluefin-cli
           brew test bluefin-cli
+      - name: Install bootc-migrate and run its test block
+        run: |
+          brew install bootc-migrate
+          brew test bootc-migrate
 
   test-cask:
     needs: changes

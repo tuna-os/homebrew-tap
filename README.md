@@ -21,12 +21,14 @@ Never post account credentials or API keys in issues or pull requests.
 | Formula/cask | Install |
 |---------|---------|
 | [bluefin-cli](https://github.com/tuna-os/bluefin-cli) | `brew install bluefin-cli` |
+| [bootc-migrate](https://github.com/tuna-os/escape-hatch) (Linux) | `brew install bootc-migrate` |
 | [corral-vm](https://github.com/tuna-os/corral) | `brew install corral-vm` |
 | [tavern](https://github.com/tuna-os/Tavern) (cask, macOS + Linux) | `brew install --cask tavern` |
 
 ```sh
 brew tap tuna-os/tap
 brew install bluefin-cli
+brew install bootc-migrate
 brew install corral-vm
 brew install --cask tavern
 ```
