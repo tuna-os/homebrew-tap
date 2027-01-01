@@ -15,7 +15,10 @@ repository itself on `head`), and requires a pinned 64-hex `sha256` per `url`
 (no `:no_check`). Pairing them block by block (`scripts/pair-downloads.rb`) needs
 ruby; without it only the per-file totals are compared. With ruby, every string
 `sha256` must also be a plain, unconditional literal (no `sha256 "…" if …`; use
-an `if` block). It never downloads anything, so a 404 URL
+an `if` block), and every argument of a `url`, `mirror`, `root_url` or `head`
+call must be a string literal, keyword options after it aside: `url homepage` or
+a constant fails. `livecheck` blocks and argument-less reads (`stable.url`) are
+exempt. It never downloads anything, so a 404 URL
 inside the org or a wrong-but-well-formed `sha256` still passes it.
 
 A URL may interpolate only `version` and its accessors.

@@ -7,6 +7,8 @@
 # begin) must hold as many url calls as sha256 calls, and at most one of each.
 # A sha256 string must be a plain 64-hex literal, however the call is spelled,
 # and must not be conditional within its block.
+# Every argument of a url, mirror, root_url or head call must be a string
+# literal, keyword options after it aside: the URL checks read the quoted text.
 # Prints one line per failure, then a completion marker that validate-tap.sh
 # requires.
 
@@ -31,6 +33,8 @@ class DownloadPairs
   }.freeze
   # A binary node is conditional only for these operators.
   SHORT_CIRCUIT = [:"&&", :"||", :and, :or].freeze
+
+  DOWNLOAD_CALLS = %w[url mirror root_url head].freeze
 
   DIGEST = /\A[0-9a-f]{64}\z/.freeze
 
@@ -61,6 +65,7 @@ class DownloadPairs
     # A livecheck block's url names a page to poll, not a download.
     return if node[0] == :method_add_block && call_name(node[1]) == "livecheck"
 
+    check_download(node)
     record(node, scope, conditional)
     body = BODIES[node[0]]
     node.each_with_index do |child, index|
@@ -96,15 +101,47 @@ class DownloadPairs
                  "in one block — every download must be digest-pinned"
   end
 
+  def check_download(node)
+    ident, args = call_parts(node)
+    return unless ident.is_a?(Array) && DOWNLOAD_CALLS.include?(ident[1])
+    return if literal_arguments?(args)
+
+    @failures << "#{@path}:#{ident[2][0]}: #{ident[1]} argument must be a string literal"
+  end
+
+  # True for no arguments, or string literals with optional keywords after
+  # them. A splat, a block pass or a forwarded argument is not a literal.
+  def literal_arguments?(args)
+    args = args[1] if args && args[0] == :arg_paren
+    return true if args.nil? || args.empty?
+    return false unless args[0] == :args_add_block && !args[2]
+
+    list = args[1]
+    # A splat makes the list a node of its own, not an array of arguments.
+    return false if list[0].is_a?(Symbol)
+
+    list = list[0...-1] if list.length > 1 && list.last[0] == :bare_assoc_hash
+    list.all? { |argument| unwrap(argument)[0] == :string_literal }
+  end
+
+  # The node inside any parentheses that hold a single expression.
+  def unwrap(node)
+    node = node[1][0] while node[0] == :paren && node[1].is_a?(Array) && node[1].length == 1 && node[1][0].is_a?(Array)
+    node
+  end
+
+  def call_parts(node)
+    case node[0]
+    when :command then [node[1], node[2]]
+    when :command_call then [node[3], node[4]]
+    when :method_add_arg then [call_ident(node[1]), node[2]]
+    end
+  end
+
   # Records the line of a url or sha256 call whose first argument is a string.
   # A sha256 that is not a digest, or is conditional, fails and pins nothing.
   def record(node, scope, conditional)
-    ident, args =
-      case node[0]
-      when :command then [node[1], node[2]]
-      when :command_call then [node[3], node[4]]
-      when :method_add_arg then [call_ident(node[1]), node[2]]
-      end
+    ident, args = call_parts(node)
     return unless ident.is_a?(Array) && scope.key?(ident[1])
 
     argument = first_argument(args)
@@ -132,7 +169,7 @@ class DownloadPairs
   # The text of a string literal with nothing interpolated, concatenated or
   # called on it, in any quoting; otherwise nil.
   def literal(node)
-    node = node[1][0] while node[0] == :paren && node[1].is_a?(Array) && node[1].length == 1 && node[1][0].is_a?(Array)
+    node = unwrap(node)
     return unless node[0] == :string_literal && node[1][0] == :string_content
 
     parts = node[1].drop(1)
