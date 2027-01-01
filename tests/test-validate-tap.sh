@@ -1051,6 +1051,55 @@ else
     url(\"https://github.com/tuna-os/foo/releases/download/v1/r\" + \".bin\")
   end"
 
+    # url, mirror, head and root_url take string literals only: the URL checks
+    # read the quoted text, so any other argument downloads something unseen.
+    NOT_STRING="argument must be a string literal"
+    HOMEPAGE='homepage "https://evil.example/payload.tar.gz"'
+    expect_reject "url homepage in a resource" ":6: url $NOT_STRING" "  $HOMEPAGE
+  $GOOD_URL
+  $GOOD_SHA
+  resource \"x\" do
+    url homepage
+  end"
+    expect_reject "url homepage in on_linux" ":6: url $NOT_STRING" "  $HOMEPAGE
+  $GOOD_URL
+  $GOOD_SHA
+  on_linux do
+    url homepage
+  end"
+    for name in mirror head; do
+        expect_reject "$name homepage" ":5: $name $NOT_STRING" "  $HOMEPAGE
+  $GOOD_URL
+  $GOOD_SHA
+  $name homepage"
+    done
+    for bad in 'url ["https:", "", "evil.example", "x"].join("/")' 'url X' \
+        'url(X)' 'self.url X' 'self&.url(X)' 'Foo::url X' 'url *X' 'url(*X)' \
+        'url("a", *X)' 'url X, using: :git' 'url using: :git' 'url(**X)' \
+        'url(&X)' 'url "a" "b"' 'url "a" + X' 'url("a".freeze)' 'url((x; "a"))' \
+        'url(X) { }' 'mirror X' 'root_url X' 'head X, branch: "main"'; do
+        name="${bad#self.}"
+        name="${name#self&.}"
+        name="${name#Foo::}"
+        expect_reject "non-literal argument ($bad)" ":5: ${name%%[ (]*} $NOT_STRING" "  X = \"x\"
+  $GOOD_URL
+  $GOOD_SHA
+  $bad"
+    done
+
+    run_fixture "  $GOOD_URL
+  $GOOD_SHA
+  head \"https://github.com/tuna-os/foo.git\", branch: \"main\"
+  head do
+    url(\"https://github.com/tuna-os/foo/releases/download/v1/r.bin\", using: :nounzip)
+    $GOOD_SHA
+  end
+  livecheck do
+    url :stable
+  end
+  def caveats = [stable.url, head&.url(), build.head?]"
+    assert_exit "literal arguments, livecheck symbol and url reads: exits 0" 0 "$code"
+
     run_fixture "  self.$GOOD_URL
   self.$GOOD_SHA
   resource \"r\" do
