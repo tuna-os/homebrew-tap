@@ -41,7 +41,7 @@ installable and stays installable, not by the number of formula files added.
 | Package | Tap has | Upstream latest | Authoritative source & publisher | Owner | Validation & current gaps |
 | --- | --- | --- | --- | --- | --- |
 | `bluefin-cli` | `Formula/bluefin-cli.rb` at v0.15.22 (admitted) | not rechecked | GitHub Releases; automated by GoReleaser `brews` in `tuna-os/bluefin-cli` (Renovate disabled) | `@hanthor` | `validate-tap.sh`, `brew fetch` for all platforms, Linux `brew install` + `brew test` (`ci.yml`); no macOS install check; direct pushes bypass pre-merge CI ([#92](https://github.com/tuna-os/homebrew-tap/issues/92)) |
-| `corral-vm` | `Formula/corral-vm.rb` at v0.9.0 | not rechecked | GitHub Releases / tags; `release-brew.yml` in `tuna-os/corral` (PR rights pending) | `@hanthor` | `validate-tap.sh`, `brew audit`, Linux `brew install` + `brew test` (`ci.yml`); no macOS check |
+| `corral-vm` | Version in the `url` of [`Formula/corral-vm.rb`](Formula/corral-vm.rb) | not rechecked | GitHub Releases / tags; `release-brew.yml` in `tuna-os/corral` (PR rights pending) | `@hanthor` | `validate-tap.sh`, `brew audit`, Linux `brew install` + `brew test` (`ci.yml`); no macOS check |
 | `tavern` | `Casks/tavern.rb` at v0.1.65 (pinned) | v0.1.70 or later (bumped here 2026-12-14 in d86a1b9; not rechecked) | GitHub Releases; automated by `update-homebrew-tap.yml` in `tuna-os/Tavern` (version + checksums; pushes directly until it switches to a `tavern-cask-<version>` branch plus PR) | `@hanthor` | `validate-tap.sh`, `brew audit`, Linux Xvfb launch (`ci.yml`); v0.1.66 and later reported to segfault ([#100](https://github.com/tuna-os/homebrew-tap/issues/100), [#108](https://github.com/tuna-os/homebrew-tap/issues/108)), reverted to v0.1.65 in 4356e4a ([#132](https://github.com/tuna-os/homebrew-tap/pull/132)); no macOS check |
 
 ## Historical baseline (measured 2026-09-24)
@@ -165,7 +165,7 @@ of allowing them to become silent, stale installation paths.
 
 | Measure | Target |
 | --- | --- |
-| Eligible release to tap update or exception | 48 hours or less, best effort (versions as of the `Formula/` and `Casks/` files in this commit, upstream not rechecked: `bluefin-cli` at v0.15.22; `tavern` pinned to v0.1.65 since 2026-12-19, visible exception #100; `corral-vm` at v0.9.0) |
+| Eligible release to tap update or exception | 48 hours or less, best effort (versions as of the `Formula/` and `Casks/` files in this commit, upstream not rechecked: `bluefin-cli` at v0.15.22; `tavern` pinned to v0.1.65 since 2026-12-19, visible exception #100; `corral-vm` at the tag in the `url` of `Formula/corral-vm.rb`) |
 | Supported entries with a named owner | 100% (`@hanthor` owns all 3 entries) |
 | Scheduled install checks passing | 100% (pre-merge Linux checks exist for `corral-vm`, `bluefin-cli` and `tavern`; scheduled checks and macOS checks remain open) |
 | Advertised pending entries without an owner/tracker | 0 |
