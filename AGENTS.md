@@ -46,9 +46,12 @@ route to running code.
 Since [#81](https://github.com/tuna-os/homebrew-tap/pull/81), `ci.yml` also
 has `test-formula` and `test-cask` jobs: `brew audit`, then a Linux install of
 `corral-vm` (with `brew test`) and of the `tavern` cask (launched under Xvfb).
-`bluefin-cli` is installed and tested too, and `brew fetch --os=all --arch=all`
-checks every platform's URL and digest, macOS included. Nothing *runs* on macOS,
-so for macOS-only behaviour say in the PR how you checked it.
+`bluefin-cli` and `bootc-migrate` are installed and tested too, and
+`brew fetch --os=all --arch=all` checks every platform's URL and digest, macOS
+included. `bootc-migrate` is Linux-only (it has no macOS assets), with a
+top-level x86_64 Linux URL and an `on_linux`/`on_arm` aarch64 override.
+Nothing *runs* on macOS, so for macOS-only behaviour say in the PR how you
+checked it.
 
 Two details of that script are load-bearing:
 

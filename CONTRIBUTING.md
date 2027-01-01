@@ -106,7 +106,7 @@ in the same pull request.
 CI (`.github/workflows/ci.yml`) has a `Validate formulas and casks` job
 (`validate-tap`). It checks that `ruby` is available, runs the regression suite,
 installs ShellCheck and lints the shell scripts, runs the tuner tests and the
-mutation run, and then runs the validation script. CI also runs `brew audit`, installs `corral-vm` and `bluefin-cli` with
+mutation run, and then runs the validation script. CI also runs `brew audit`, installs `corral-vm`, `bluefin-cli` and `bootc-migrate` with
 their `brew test` blocks, and installs the `tavern` cask on Linux. The
 `brew fetch --os=all --arch=all` step downloads the package for each platform
 and compares it with the pinned `sha256` digest. A wrong digest for macOS fails

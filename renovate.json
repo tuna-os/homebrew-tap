@@ -10,6 +10,13 @@
         "Formula/bluefin-cli.rb"
       ],
       "enabled": false
+    },
+    {
+      "description": "Formula/bootc-migrate.rb has separate x86_64 and aarch64 Linux url and sha256 blocks. Renovate's homebrew manager rewrites only the first url and sha256, which would corrupt the other architecture, so it must never edit the file.",
+      "matchFileNames": [
+        "Formula/bootc-migrate.rb"
+      ],
+      "enabled": false
     }
   ]
 }
