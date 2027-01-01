@@ -73,6 +73,27 @@ describe("tuneGate", () => {
     assert.equal(out.proposed, 0.45);
   });
 
+  it("tightens by a step finer than 0.01", () => {
+    const out = tuneGate(gate(), { runs: 100, failures: 0 }, { minSampleRuns: 5, step: 0.004 });
+    assert.equal(out.status, "tighten");
+    assert.equal(out.proposed, 0.196);
+  });
+
+  it("does not overshoot a step with more than 2 decimals", () => {
+    const out = tuneGate(gate(), { runs: 100, failures: 0 }, { minSampleRuns: 5, step: 0.016 });
+    assert.equal(out.proposed, 0.184);
+  });
+
+  it("never proposes a threshold below the observed rate", () => {
+    const out = tuneGate(
+      gate({ alert_threshold: 0.145 }),
+      { runs: 1000, failures: 144 },
+      { minSampleRuns: 5, step: 0.001 },
+    );
+    assert.ok(out.proposed >= 0.144, `proposed ${out.proposed}`);
+    assert.equal(out.status, "steady");
+  });
+
   it("is steady when the observed rate sits at the threshold headroom", () => {
     // rate + step == threshold -> candidate == threshold -> no change.
     const out = tuneGate(gate(), { runs: 20, failures: 3 }, { minSampleRuns: 5, step: 0.05 });
@@ -235,6 +256,14 @@ describe("formatReport", () => {
   });
 });
 
+describe("formatReport precision", () => {
+  it("shows a change smaller than 0.01", () => {
+    const cfg = { ...config(), step: 0.004 };
+    const report = formatReport(tune(cfg, { example: { runs: 100, failures: 0 } }), cfg);
+    assert.match(report, /\| 0\.00 \| 0\.20 \| 0\.196 \| tighten \|/);
+  });
+});
+
 describe("CLI", () => {
   function runCli({ cfg, obs, extra = [] }) {
     const dir = mkdtempSync(join(tmpdir(), "auto-qa-"));
@@ -271,6 +300,16 @@ describe("CLI", () => {
     assert.equal(updated.gates[0].alert_threshold, 0.15);
     assert.match(proc.stdout, /updated example: 0\.20 -> 0\.15/);
     assert.doesNotThrow(() => validateConfig(updated));
+  });
+
+  it("--apply writes and logs a change smaller than 0.01", () => {
+    const { proc, updated } = runCli({
+      cfg: { ...config(), step: 0.004 },
+      obs: { example: { runs: 100, failures: 0 } },
+      extra: ["--apply"],
+    });
+    assert.equal(updated.gates[0].alert_threshold, 0.196);
+    assert.match(proc.stdout, /updated example: 0\.20 -> 0\.196\n/);
   });
 
   it("exits error on missing input files", () => {

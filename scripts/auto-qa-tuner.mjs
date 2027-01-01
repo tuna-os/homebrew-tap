@@ -34,6 +34,17 @@ function round2(x) {
   return Math.round(x * 100) / 100;
 }
 
+// Strips floating-point noise (0.2 - 0.05) from a threshold without coarsening
+// it: a `step` finer than 0.01 must survive.
+function denoise(x) {
+  return Math.round(x * 1e12) / 1e12;
+}
+
+// At least 2 decimals, more when the value has them.
+function formatThreshold(x) {
+  return x.toFixed(12).replace(/(\.\d\d\d*?)0+$/, "$1");
+}
+
 function clamp(x, lo, hi) {
   return Math.min(hi, Math.max(lo, x));
 }
@@ -125,9 +136,9 @@ export function tuneGate(gate, observed, { minSampleRuns, step }) {
   }
   // Healthy: drift one step toward the observed rate (plus one step of
   // headroom), never below min, never in jumps larger than `step`.
-  const candidate = clamp(round2(rate + step), gate.min_threshold, gate.max_threshold);
+  const candidate = clamp(denoise(rate + step), gate.min_threshold, gate.max_threshold);
   const proposed = clamp(
-    round2(Math.max(candidate, gate.alert_threshold - step)),
+    denoise(Math.max(candidate, gate.alert_threshold - step)),
     gate.min_threshold,
     gate.max_threshold,
   );
@@ -161,7 +172,7 @@ export function formatReport(result, config) {
   ];
   for (const g of result.gates) {
     lines.push(
-      `| ${g.name} | ${g.runs} | ${g.failures} | ${g.rate.toFixed(2)} | ${g.threshold.toFixed(2)} | ${g.proposed.toFixed(2)} | ${g.status} |`,
+      `| ${g.name} | ${g.runs} | ${g.failures} | ${g.rate.toFixed(2)} | ${formatThreshold(g.threshold)} | ${formatThreshold(g.proposed)} | ${g.status} |`,
     );
   }
   lines.push("");
@@ -243,7 +254,7 @@ function main(argv) {
       writeFileSync(args.config, `${JSON.stringify(config, null, 2)}\n`);
       const changed = result.gates.filter((g) => g.proposed !== g.threshold);
       for (const g of changed) {
-        console.log(`updated ${g.name}: ${g.threshold.toFixed(2)} -> ${g.proposed.toFixed(2)}`);
+        console.log(`updated ${g.name}: ${formatThreshold(g.threshold)} -> ${formatThreshold(g.proposed)}`);
       }
     }
   } catch (err) {
