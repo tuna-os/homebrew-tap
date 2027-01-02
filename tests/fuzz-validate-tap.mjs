@@ -3,10 +3,15 @@
 // Generates random formula and cask bodies, runs the real validator on each
 // with a fake ruby on PATH (so the totals fallback runs, as in the shell suite),
 // and checks one oracle: when the validator exits 0, every scheme-bearing
-// literal that is neither in a comment nor a homepage must start with
-// https://github.com/tuna-os/ and have no dot segment or %2E.
+// literal that is neither in a comment nor a homepage must be a release asset
+// (or its directory), a tag archive or the release feed under
+// https://github.com/tuna-os/, or, on a head call only, the repository itself,
+// and must have no dot segment or %2E. The oracle restates that policy on its
+// own, so weakening any one rule of the validator shows up as a violation.
 //
 // Usage: node tests/fuzz-validate-tap.mjs [seed] [cases]
+// FUZZ_VALIDATOR=/path/to/validate-tap.sh runs another copy of the validator,
+// for checking that the fuzz fails when a rule is weakened.
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,6 +43,8 @@ const GOOD = [
   `${PREFIX}foo/archive/refs/tags/v1.0.0.zip`,
   `${PREFIX}foo/releases.atom`,
 ];
+// Valid only as the argument of a head call.
+const HEAD_ONLY = [`${PREFIX}foo`, `${PREFIX}foo.git`];
 const BAD = [
   "https://example.com/foo.tar.gz",
   "http://github.com/tuna-os/foo/releases/download/v1/a.zip",
@@ -49,6 +56,15 @@ const BAD = [
   `${PREFIX}foo/releases/download/%2E%2E/a.zip`,
   `${PREFIX}foo/releases/download/v1/%2e%2e/a.zip`,
   `${PREFIX}../evil/foo/releases/download/v1/a.zip`,
+  // Dot segments that the published-URL and repository patterns alone accept,
+  // so only the dot-segment rule rejects them.
+  `${PREFIX}foo/releases/download/../a.zip`,
+  `${PREFIX}foo/releases/download/v1/..`,
+  `${PREFIX}foo/releases/download/v1/.`,
+  `${PREFIX}foo/releases/download/./a.zip`,
+  `${PREFIX}foo/releases/download/v1/a.zip/..`,
+  `${PREFIX}..`,
+  `${PREFIX}.`,
   `${PREFIX}foo/archive/refs/tags/./v1.tar.gz`,
   `${PREFIX}foo/archive/0123456789abcdef.tar.gz`,
   `${PREFIX}foo/archive/refs/pull/1/head.tar.gz`,
@@ -57,6 +73,7 @@ const BAD = [
   `${PREFIX}foo/releases/download/v1/a.zip?x=https://evil.com/`,
   `${PREFIX}foo/releases/download/v1/a.zip#x`,
 ];
+const POOL = [...GOOD, ...GOOD, ...HEAD_ONLY, ...BAD];
 const CALLS = ["url", "mirror", "root_url", "head", "homepage", "livecheck_url", "source"];
 
 function literal(url) {
@@ -84,10 +101,11 @@ function statement(url, call, commented) {
     return { lines: [`${code}${pick([" # note", "\t# note", " # see https://example.com/doc"])}`], facts: [fact] };
   }
   if (chance(0.15)) {
-    const second = pick(GOOD);
+    const chained = pick(["mirror", "url", "head", "homepage"]);
+    const second = pick(POOL);
     return {
-      lines: [`${code}; ${pick(["mirror", "url", "head"])} "${second}"`],
-      facts: [fact, { url: second, call: "chain", commented: false }],
+      lines: [`${code}; ${chained} "${second}"`],
+      facts: [fact, { url: second, call: chained, commented: false }],
     };
   }
   return { lines: [code], facts: [fact] };
@@ -99,11 +117,14 @@ function body(kind) {
   const n = 1 + Math.floor(rand() * 4);
   for (let i = 0; i < n; i++) {
     const call = chance(0.6) ? "url" : pick(CALLS);
-    const url = chance(0.5) ? pick(GOOD) : pick([...GOOD, ...BAD]);
+    const url = chance(0.5) ? pick(GOOD) : pick(POOL);
     const st = statement(url, call, chance(0.2));
     lines.push(...st.lines);
     facts.push(...st.facts);
-    if (call === "url" && !st.facts[0].commented && chance(0.95)) lines.push(`  sha256 "${DIGEST}"`);
+    // Every live url call, chained ones included, gets its own digest.
+    for (const f of st.facts) {
+      if (f.call === "url" && !f.commented && chance(0.95)) lines.push(`  sha256 "${DIGEST}"`);
+    }
     if (chance(0.15)) lines.push(`  homepage "${pick(["https://example.com/", ...GOOD])}"`);
   }
   // Calls the generator emitted on top of the url/sha256 pairs must not unbalance totals.
@@ -111,11 +132,29 @@ function body(kind) {
   return { text: lines.join("\n") + "\n", facts };
 }
 
+const SEGMENT = "[A-Za-z0-9._+~-]+";
+const NAME = "[A-Za-z0-9._-]+";
+const PUBLISHED = new RegExp(
+  `^${PREFIX}${NAME}/(releases/download/${SEGMENT}(/${SEGMENT})?|archive/refs/tags/${SEGMENT}\\.(tar\\.gz|zip)|releases\\.atom)$`,
+);
+const REPOSITORY = new RegExp(`^${PREFIX}${NAME}$`);
+const DOT_SEGMENT = /\/\.{1,2}(\/|$)|%2e/i;
+
+// A download literal is allowed when it is published by the org (release
+// asset or directory, tag archive, release feed) or, on head, the repository.
+// Anything else (other hosts, commit and PR archives, raw files, query
+// strings, fragments, .git outside head, dot segments) must have been refused.
+function allowed({ url, call }) {
+  if (DOT_SEGMENT.test(url)) return false;
+  if (call === "head" && REPOSITORY.test(url.replace(/\.git$/, ""))) return true;
+  return PUBLISHED.test(url);
+}
+
 function violations(facts) {
   const bad = [];
   for (const f of facts) {
     if (f.commented || f.call === "homepage" || !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(f.url)) continue;
-    if (!f.url.startsWith(PREFIX) || /\/\.{1,2}(\/|$)|%2e/i.test(f.url)) bad.push(f.url);
+    if (!allowed(f)) bad.push(`${f.call} ${f.url}`);
   }
   return bad;
 }
@@ -123,7 +162,7 @@ function violations(facts) {
 const work = mkdtempSync(join(tmpdir(), "fuzz-validate-"));
 try {
   mkdirSync(join(work, "scripts"));
-  copyFileSync(join(root, "scripts/validate-tap.sh"), join(work, "scripts/validate-tap.sh"));
+  copyFileSync(process.env.FUZZ_VALIDATOR ?? join(root, "scripts/validate-tap.sh"), join(work, "scripts/validate-tap.sh"));
   mkdirSync(join(work, "bin"));
   writeFileSync(join(work, "bin/ruby"), '#!/usr/bin/env bash\n[ "$1" = "-c" ] && { echo "Syntax OK"; exit 0; }\nexit 1\n');
   chmodSync(join(work, "bin/ruby"), 0o755);
