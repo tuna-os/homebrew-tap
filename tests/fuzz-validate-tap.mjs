@@ -19,7 +19,7 @@
 // FUZZ_VALIDATOR=/path/to/validate-tap.sh runs another copy of the validator,
 // for checking that the fuzz fails when a rule is weakened.
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -176,7 +176,22 @@ const DESCRIPTIONS = [
   `mentions ${TARGET} and "enabled": true`,
   "a, b: c",
 ];
-const LEGACY = ["paths", "languages", "managers", "datasources", "packageNames", "updateTypes"];
+// Matcher names from before Renovate added the match prefix: the same ten as
+// the legacy list in renovate_disables().
+const LEGACY = [
+  "paths", "languages", "baseBranchList", "managers", "datasources", "depTypeList",
+  "packageNames", "packagePatterns", "sourceUrlPrefixes", "updateTypes",
+];
+{
+  // Fail loudly if the validator's legacy list changes and this copy does not.
+  const src = readFileSync(join(root, "scripts/validate-tap.sh"), "utf8");
+  const m = src.match(/split\(([^)]*?), names/s);
+  const listed = m ? [...m[1].matchAll(/"([^"]*)"/g)].flatMap((q) => q[1].split(/\s+/)).filter(Boolean) : [];
+  if ([...listed].sort().join() !== [...LEGACY].sort().join()) {
+    console.error(`LEGACY differs from scripts/validate-tap.sh: ${listed.join(" ")}`);
+    process.exit(2);
+  }
+}
 const NARROWING = ["matchPackageNames", "matchManagers", "matchDatasources", "matchUpdateTypes", "excludePackageNames", "matchPaths", ...LEGACY];
 
 // A rule is a list of [key, raw JSON text] pairs so that duplicate keys survive.
@@ -227,17 +242,25 @@ function reenablingRule() {
 }
 const obj = (pairs, ind) => `{${pairs.map(([k, v]) => `${ind}${J(k)}:${chance(0.5) ? " " : ""}${v}`).join(",")}${ind.length ? "\n" : ""}}`;
 
+let narrowedCount = 0;
 function renovateText() {
-  const mode = pick(["valid", "valid", "valid", "invalid-rules", "reenabled", "mutated", "missing"]);
+  const mode = pick(["valid", "valid", "valid", "invalid-rules", "reenabled", "mutated", "narrowed", "narrowed", "missing"]);
   if (mode === "missing") return null;
   const ind = pick(["", "\n  ", "\n    "]);
   const rules = [];
-  if (chance(0.4)) rules.push(badRule());
-  if (mode === "reenabled" && chance(0.5)) rules.push(reenablingRule());
-  if (mode !== "invalid-rules" || chance(0.3)) rules.push(disablingRule());
-  if (mode === "invalid-rules") rules.push(badRule());
-  if (mode === "reenabled") rules.push(reenablingRule());
-  if (chance(0.3)) rules.push(disablingRule());
+  if (mode === "narrowed") {
+    // The only rule naming the file also carries one narrowing key, cycling
+    // through all of them, so each key is the sole reason for a rejection.
+    const key = NARROWING[narrowedCount++ % NARROWING.length];
+    rules.push([["matchFileNames", J([TARGET])], ["enabled", "false"], [key, J(["x"])]]);
+  } else {
+    if (chance(0.4)) rules.push(badRule());
+    if (mode === "reenabled" && chance(0.5)) rules.push(reenablingRule());
+    if (mode !== "invalid-rules" || chance(0.3)) rules.push(disablingRule());
+    if (mode === "invalid-rules") rules.push(badRule());
+    if (mode === "reenabled") rules.push(reenablingRule());
+    if (chance(0.3)) rules.push(disablingRule());
+  }
   const top = [];
   if (chance(0.4)) top.push(["extends", J(["config:recommended"])]);
   if (chance(0.15)) top.push(["other", J({ packageRules: [{ matchFileNames: [TARGET], enabled: false }] })]);
@@ -258,7 +281,7 @@ function renovateText() {
     else if (m === "unquoted") text = text.replace('"packageRules"', "packageRules");
     else if (m === "truncated") text = text.slice(0, Math.max(1, Math.floor(rand() * (text.length - 2))));
     else if (m === "unicode") text = text.replace("Formula/gen.rb", "Formula/gen\\u002erb");
-    else if (m === "single-quote") text = text.replace("Formula/gen.rb", "'Formula/gen.rb'");
+    else if (m === "single-quote") text = text.replace('"Formula/gen.rb"', "'Formula/gen.rb'");
     else if (m === "extra-close") text = text.trimEnd() + "}\n";
     else text = text + text;
   }
@@ -295,7 +318,7 @@ function renovateViolation(text) {
     const names = Array.isArray(rule.matchFileNames) ? rule.matchFileNames : [];
     const narrowed =
       names.some((n) => typeof n === "string" && n.startsWith("!")) ||
-      Object.keys(rule).some((k) => k !== "matchFileNames" && (/^(match|exclude)/.test(k) || LEGACY.includes(k) || k === "baseBranchList"));
+      Object.keys(rule).some((k) => k !== "matchFileNames" && (/^(match|exclude)/.test(k) || LEGACY.includes(k)));
     if (mentionsTarget(rule) && containsEnabledTrue(rule)) disabled = false;
     else if (names.includes(TARGET) && rule.enabled === false && !narrowed) disabled = true;
   }
