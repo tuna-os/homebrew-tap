@@ -5,21 +5,21 @@
 class BluefinCli < Formula
   desc "Make your terminal experience awesome — shell config, tool bundles, and theming for any OS"
   homepage "https://github.com/tuna-os/bluefin-cli"
-  version "0.15.22"
+  version "0.16.14"
   license "Apache-2.0"
 
   on_macos do
     if Hardware::CPU.intel?
-      url "https://github.com/tuna-os/bluefin-cli/releases/download/v0.15.22/bluefin-cli_0.15.22_darwin_amd64.tar.gz"
-      sha256 "b0c2bba85aa4de69c3ead2a6495801d2e8a22a7b908db80c9709f2a82786f6a7"
+      url "https://github.com/tuna-os/bluefin-cli/releases/download/v0.16.14/bluefin-cli_0.16.14_darwin_amd64.tar.gz"
+      sha256 "25a094b8b3a044e2946ca63fc7db2d91727e59d5a36dced79b04ff1aa6d62b67"
 
       define_method(:install) do
         bin.install "bluefin-cli"
       end
     end
     if Hardware::CPU.arm?
-      url "https://github.com/tuna-os/bluefin-cli/releases/download/v0.15.22/bluefin-cli_0.15.22_darwin_arm64.tar.gz"
-      sha256 "bf5ed67346ba265151687e474fd920c147b5c776f36c18388e23ef07f8e43147"
+      url "https://github.com/tuna-os/bluefin-cli/releases/download/v0.16.14/bluefin-cli_0.16.14_darwin_arm64.tar.gz"
+      sha256 "1f83cc1fcdf4fb1736faf704da98283200b26ef921918b844155d803139988f2"
 
       define_method(:install) do
         bin.install "bluefin-cli"
@@ -29,15 +29,15 @@ class BluefinCli < Formula
 
   on_linux do
     if Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
-      url "https://github.com/tuna-os/bluefin-cli/releases/download/v0.15.22/bluefin-cli_0.15.22_linux_amd64.tar.gz"
-      sha256 "1310d003a612a8ff6681ace9482f4ffb68ca77f0d9d708e65b898d6f6bc5a533"
+      url "https://github.com/tuna-os/bluefin-cli/releases/download/v0.16.14/bluefin-cli_0.16.14_linux_amd64.tar.gz"
+      sha256 "00d1190d119ed03b2bbbf1270d5e6644a53c444bebcd7a684aa2e89d921fd949"
       define_method(:install) do
         bin.install "bluefin-cli"
       end
     end
     if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-      url "https://github.com/tuna-os/bluefin-cli/releases/download/v0.15.22/bluefin-cli_0.15.22_linux_arm64.tar.gz"
-      sha256 "b454f3e64fc8b90ceebf7fa55eb0b259e1469f468f6f279e0d784ca8a39bf360"
+      url "https://github.com/tuna-os/bluefin-cli/releases/download/v0.16.14/bluefin-cli_0.16.14_linux_arm64.tar.gz"
+      sha256 "725e87e9e21b79134b80190858cc92bb1419399013af6bba3735cd6d635737e1"
       define_method(:install) do
         bin.install "bluefin-cli"
       end
