@@ -85,6 +85,9 @@ jobs:
       - name: Run validator regression suite
         run: bash tests/test-validate-tap.sh
 
+      - name: Run validator fuzz (fixed seed)
+        run: bash tests/fuzz-validate-tap.sh
+
       - name: Install ShellCheck v0.11.0
         run: |
           curl --proto '=https' --fail --show-error --silent --location --output "$RUNNER_TEMP/shellcheck.tar.xz" \
